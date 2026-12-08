@@ -28,10 +28,11 @@ export interface Translations {
   w01: {
     title: string;
     subtitle: string;
-    simulatedBanner: string;
-    phoneLabel: string;
-    otpLabel: string;
-    requestOtp: string;
+    leaderOnlyBadge: string;
+    usernameLabel: string;
+    usernamePlaceholder: string;
+    passwordLabel: string;
+    passwordPlaceholder: string;
     signIn: string;
     signingIn: string;
   };
@@ -131,11 +132,12 @@ const en: Translations = {
   w01: {
     title: 'Kuralvi Web · குரல்வி',
     subtitle: 'SHG Group Leader Console',
-    simulatedBanner: 'Simulated OTP (Demo mode) — Demo code: 123456',
-    phoneLabel: 'Leader Phone number (E.164)',
-    otpLabel: 'OTP Code (123456)',
-    requestOtp: 'Get OTP',
-    signIn: 'Sign In as Leader',
+    leaderOnlyBadge: 'Group Leader Portal',
+    usernameLabel: 'Username',
+    usernamePlaceholder: 'kavitha@mullai.shg',
+    passwordLabel: 'Password',
+    passwordPlaceholder: 'kuralvi@123',
+    signIn: 'Sign In',
     signingIn: 'Signing in...',
   },
   w02: {
@@ -234,11 +236,12 @@ const ta: Translations = {
   w01: {
     title: 'குரல்வி வலை · Kuralvi Web',
     subtitle: 'மகளிர் குழு தலைவர் கட்டுப்பாட்டு தளம்',
-    simulatedBanner: 'மாதிரி OTP (Demo mode) — மாதிரி குறியீடு: 123456',
-    phoneLabel: 'தலைவர் தொலைபேசி எண் (E.164)',
-    otpLabel: 'OTP குறியீடு (123456)',
-    requestOtp: 'OTP பெறுக',
-    signIn: 'தலைவராக உள்நுழைக',
+    leaderOnlyBadge: 'குழு தலைவர் தளம்',
+    usernameLabel: 'பயனர் பெயர்',
+    usernamePlaceholder: 'kavitha@mullai.shg',
+    passwordLabel: 'கடவுச்சொல்',
+    passwordPlaceholder: 'kuralvi@123',
+    signIn: 'உள்நுழைக',
     signingIn: 'உள்நுழைகிறது...',
   },
   w02: {

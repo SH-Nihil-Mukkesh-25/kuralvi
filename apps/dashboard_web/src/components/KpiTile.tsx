@@ -43,10 +43,10 @@ export function KpiTile({
       <span className="k-tile-icon">{icon}</span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center justify-between gap-2">
-          <span className="k-tile-label truncate">{label}</span>
+          <span className="k-tile-label line-clamp-2 leading-snug" title={label}>{label}</span>
           {onClick && <ChevronRight className="h-4 w-4 shrink-0 opacity-50" aria-hidden="true" />}
         </span>
-        <span className="mt-0.5 flex flex-wrap items-center gap-2">
+        <span className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <span className="k-tile-value" style={valueColor ? { color: valueColor } : undefined}>
             {value}
           </span>

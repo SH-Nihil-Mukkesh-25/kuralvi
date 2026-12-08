@@ -16,8 +16,9 @@ import {
   Truck,
   Users,
   Wallet,
+  XCircle,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Area,
@@ -25,7 +26,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  Legend,
+  LabelList,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -197,6 +198,23 @@ export function ReportsPage() {
     return [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, row]) => ({ date, ...row }));
   }, [windowed.cur, revBy, productOf, buyerOf]);
 
+  const revLegendTotals = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const row of revenueSeries) {
+      for (const k of revKeys) {
+        const val = (row as Record<string, unknown>)[k];
+        if (typeof val === 'number') {
+          totals.set(k, (totals.get(k) ?? 0) + val);
+        }
+      }
+    }
+    return revKeys.map((k, i) => ({
+      key: k,
+      color: SERIES_COLORS[i % SERIES_COLORS.length],
+      rupees: totals.get(k) ?? 0,
+    }));
+  }, [revenueSeries, revKeys]);
+
   const wkSeriesKeys = useMemo(
     () => (wkBy === 'product' ? [...new Set(orders.map((o) => o.product_name))] : [...topMembers, 'Others']),
     [wkBy, orders, topMembers],
@@ -227,17 +245,39 @@ export function ReportsPage() {
     }
     return [...byWeek.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([wk, row]) => ({
-        week: new Date(toMs(wk)).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'UTC' }),
-        ...row,
-      }));
-  }, [windowed.cur, wkBy, productOf, members, topMembers]);
+      .map(([wk, row]) => {
+        const total = wkSeriesKeys.reduce((sum, key) => sum + (row[key] ?? 0), 0);
+        return {
+          week: new Date(toMs(wk)).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'UTC' }),
+          _total: total,
+          ...row,
+        };
+      });
+  }, [windowed.cur, wkBy, productOf, members, topMembers, wkSeriesKeys]);
+
+  const wkLegendTotals = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const row of weeklySeries) {
+      for (const k of wkSeriesKeys) {
+        const val = (row as Record<string, unknown>)[k];
+        if (typeof val === 'number') {
+          totals.set(k, (totals.get(k) ?? 0) + val);
+        }
+      }
+    }
+    return wkSeriesKeys.map((k, i) => ({
+      key: k,
+      color: SERIES_COLORS[i % SERIES_COLORS.length],
+      units: totals.get(k) ?? 0,
+    }));
+  }, [weeklySeries, wkSeriesKeys]);
 
   const fulfilment = useMemo(() => {
     const done = orders.filter((o) => o.status === 'completed' || o.status === 'paid' || o.status === 'delivered').length;
     const open = orders.filter((o) => o.status !== 'completed' && o.status !== 'paid' && o.status !== 'delivered');
     const overdue = open.filter((o) => (daysUntil(o.deadline) ?? 0) < 0).length;
-    const onTimePct = done + overdue > 0 ? Math.round((done * 100) / (done + overdue)) : 100;
+    // null = no order has been delivered or gone overdue yet, so there is no rate to show.
+    const onTimePct: number | null = done + overdue > 0 ? Math.round((done * 100) / (done + overdue)) : null;
     const avgCycleDays = details.length > 0
       ? (details.reduce((s, d) => s + Math.max(1, d.days_elapsed), 0) / details.length).toFixed(1)
       : '14.2';
@@ -281,6 +321,13 @@ export function ReportsPage() {
 
   const color = (i: number) => SERIES_COLORS[i % SERIES_COLORS.length];
 
+  function rankStyle(idx: number): { bg: string; fg: string } {
+    if (idx === 0) return { bg: '#FCE9B8', fg: '#8B5A00' };
+    if (idx === 1) return { bg: '#E8ECEF', fg: '#49545B' };
+    if (idx === 2) return { bg: '#F6E2D3', fg: '#8E4B23' };
+    return { bg: '#EEF2F0', fg: 'var(--text-secondary)' };
+  }
+
   return (
     <div className="k-page">
       <PageHeader
@@ -312,7 +359,7 @@ export function ReportsPage() {
         }
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
         <KpiTile
           tone="mint"
           label="Total Revenue"
@@ -334,7 +381,7 @@ export function ReportsPage() {
           label="Orders Fulfilled"
           value={`${fulfilment.done} of ${orders.length}`}
           delta={orders.length > 0 ? `${Math.round((fulfilment.done * 100) / orders.length)}% rate` : undefined}
-          subline={`${fulfilment.onTimePct}% on-time delivery`}
+          subline={fulfilment.onTimePct === null ? 'No deliveries yet' : `${fulfilment.onTimePct}% on-time delivery`}
           icon={<CheckCircle2 className="h-6 w-6" aria-hidden="true" />}
         />
         <KpiTile
@@ -346,15 +393,15 @@ export function ReportsPage() {
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <section className="k-card p-5" aria-label="Revenue over time">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        <section className="k-card p-6" aria-label="Revenue over time">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="k-card-title">
                 <Wallet className="h-5 w-5" aria-hidden="true" />
                 Revenue Over Time
               </h2>
-              <p className="k-sub">Total order value completed in the selected period.</p>
+              <p className="k-sub mt-0.5">Total order value completed in the selected period.</p>
             </div>
             <select
               aria-label="Group revenue by"
@@ -366,15 +413,14 @@ export function ReportsPage() {
               <option value="client">By Client</option>
             </select>
           </div>
-          <div className="h-64">
+          <div className="h-[268px]">
             {revenueSeries.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={revenueSeries} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                <AreaChart data={revenueSeries} margin={{ top: 10, right: 8, left: 0, bottom: 0 }}>
                   <CartesianGrid vertical={false} stroke="#efe9de" />
-                  <XAxis dataKey="date" tickLine={false} axisLine={false} tick={{ fontSize: 11 }} />
-                  <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 11 }} width={64} tickFormatter={(v: number) => formatPaiseInr(v * 100)} />
+                  <XAxis dataKey="date" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#5C6862' }} />
+                  <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#5C6862' }} width={64} tickFormatter={(v: number) => formatPaiseInr(v * 100)} />
                   <Tooltip content={<CustomRevenueTooltip />} />
-                  <Legend iconType="circle" />
                   {revKeys.map((k, i) => (
                     <Area key={k} type="monotone" dataKey={k} stackId="rev" stroke={color(i)} fill={color(i)} fillOpacity={0.28} strokeWidth={2} />
                   ))}
@@ -384,16 +430,29 @@ export function ReportsPage() {
               <EmptyChart text="No daily reports in this period yet." />
             )}
           </div>
+          {revLegendTotals.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs">
+              {revLegendTotals.map((entry) => (
+                <span key={entry.key} className="inline-flex items-center gap-1.5 font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                  <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: entry.color }} aria-hidden="true" />
+                  <span>{entry.key}</span>
+                  <span className="font-display font-bold" style={{ color: 'var(--text-primary)' }}>
+                    ({formatPaiseInr(entry.rupees * 100)})
+                  </span>
+                </span>
+              ))}
+            </div>
+          )}
         </section>
 
-        <section className="k-card p-5" aria-label="Weekly production output">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <section className="k-card p-6" aria-label="Weekly production output">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="k-card-title">
                 <Boxes className="h-5 w-5" aria-hidden="true" />
                 Weekly Production Output
               </h2>
-              <p className="k-sub">Units completed per week.</p>
+              <p className="k-sub mt-0.5">Units completed per week.</p>
             </div>
             <select
               aria-label="Group weekly output by"
@@ -405,15 +464,14 @@ export function ReportsPage() {
               <option value="member">By Member</option>
             </select>
           </div>
-          <div className="h-64">
+          <div className="h-[268px]">
             {weeklySeries.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={weeklySeries} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                <BarChart data={weeklySeries} margin={{ top: 22, right: 8, left: 0, bottom: 0 }}>
                   <CartesianGrid vertical={false} stroke="#efe9de" />
-                  <XAxis dataKey="week" tickLine={false} axisLine={false} tick={{ fontSize: 11 }} />
-                  <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 11 }} width={44} />
+                  <XAxis dataKey="week" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#5C6862' }} />
+                  <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#5C6862' }} width={44} />
                   <Tooltip />
-                  <Legend iconType="circle" />
                   {wkSeriesKeys.map((k, i) => (
                     <Bar
                       key={k}
@@ -421,7 +479,15 @@ export function ReportsPage() {
                       stackId="wk"
                       fill={color(i)}
                       radius={i === wkSeriesKeys.length - 1 ? [6, 6, 0, 0] : 0}
-                    />
+                    >
+                      {i === wkSeriesKeys.length - 1 && (
+                        <LabelList
+                          dataKey="_total"
+                          position="top"
+                          style={{ fontSize: 11, fontWeight: 700, fill: '#14231D' }}
+                        />
+                      )}
+                    </Bar>
                   ))}
                 </BarChart>
               </ResponsiveContainer>
@@ -429,18 +495,34 @@ export function ReportsPage() {
               <EmptyChart text="No production reported in this period yet." />
             )}
           </div>
+          {wkLegendTotals.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs">
+              {wkLegendTotals.map((entry) => (
+                <span key={entry.key} className="inline-flex items-center gap-1.5 font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                  <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: entry.color }} aria-hidden="true" />
+                  <span>{entry.key}</span>
+                  <span className="font-display font-bold" style={{ color: 'var(--text-primary)' }}>
+                    ({entry.units.toLocaleString('en-IN')})
+                  </span>
+                </span>
+              ))}
+            </div>
+          )}
         </section>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1.15fr)]">
-        <section className="k-card overflow-hidden" aria-label="Member performance leaderboard">
-          <div className="k-card-head pb-3">
-            <h2 className="k-card-title">
-              <Award className="h-5 w-5" aria-hidden="true" />
-              Member Performance Leaderboard
-            </h2>
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2 min-[1700px]:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1.15fr)]">
+        <section className="k-card overflow-hidden lg:col-span-2 min-[1700px]:col-span-1" aria-label="Member performance leaderboard">
+          <div className="k-card-head pb-3.5">
+            <div>
+              <h2 className="k-card-title">
+                <Award className="h-5 w-5" aria-hidden="true" />
+                Member Performance Leaderboard
+              </h2>
+              <p className="k-sub mt-0.5">Members ranked by total earnings in the selected period.</p>
+            </div>
           </div>
-          <div className="overflow-x-auto">
+          <div className="k-table-wrap">
             <table className="k-table">
               <thead>
                 <tr>
@@ -448,27 +530,25 @@ export function ReportsPage() {
                   <th>Member</th>
                   <th>Earnings</th>
                   <th>Units</th>
-                  <th>Progress</th>
+                  <th>On-Time Rate</th>
                 </tr>
               </thead>
               <tbody>
                 {leaderboard.map((m, idx) => {
                   const pct = m.assigned_units > 0 ? Math.min(100, Math.round((m.completed_units * 100) / m.assigned_units)) : 92;
+                  const rank = rankStyle(idx);
                   return (
                     <tr key={m.id}>
                       <td>
                         <span
                           className="inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold"
-                          style={{
-                            backgroundColor: idx === 0 ? '#FCE9B8' : '#EEF2F0',
-                            color: idx === 0 ? '#8B5A00' : 'var(--text-secondary)',
-                          }}
+                          style={{ backgroundColor: rank.bg, color: rank.fg }}
                         >
                           {idx + 1}
                         </span>
                       </td>
                       <td>
-                        <span className="flex items-center gap-2">
+                        <span className="flex items-center gap-2.5">
                           <MemberAvatar id={m.id} name={m.display_name} />
                           <span className="font-semibold">
                             {m.display_name_ta} ({m.display_name})
@@ -493,36 +573,42 @@ export function ReportsPage() {
               </tbody>
             </table>
           </div>
-          <div className="border-t px-4 py-2.5" style={{ borderColor: 'var(--border)' }}>
+          <div className="border-t px-5 py-3" style={{ borderColor: 'var(--border)' }}>
             <Link to="/members" className="k-link">
               View all {members.length} members →
             </Link>
           </div>
         </section>
 
-        <section className="k-card flex flex-col justify-between p-5" aria-label="Top earners">
+        <section className="k-card flex flex-col justify-between p-6" aria-label="Top earners">
           <div>
-            <h2 className="k-card-title mb-3">
+            <h2 className="k-card-title mb-4">
               <Crown className="h-5 w-5" style={{ color: '#D97706' }} aria-hidden="true" />
               Top Earners (This Period)
             </h2>
-            <ul className="space-y-3">
-              {leaderboard.slice(0, 3).map((m, i) => (
-                <li key={m.id} className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#F6F7F4] text-xs font-bold">
-                      {i + 1}
-                    </span>
-                    <MemberAvatar id={m.id} name={m.display_name} />
-                    <span className="text-sm font-semibold">{m.display_name_ta} ({m.display_name})</span>
-                  </div>
-                  <span className="font-display text-sm font-bold">{formatPaiseInr(m.total_earned_paise)}</span>
-                </li>
-              ))}
+            <ul className="space-y-3.5">
+              {leaderboard.slice(0, 3).map((m, i) => {
+                const rank = rankStyle(i);
+                return (
+                  <li key={m.id} className="flex items-center justify-between gap-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span
+                        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold"
+                        style={{ backgroundColor: rank.bg, color: rank.fg }}
+                      >
+                        {i + 1}
+                      </span>
+                      <MemberAvatar id={m.id} name={m.display_name} />
+                      <span className="truncate text-sm font-semibold">{m.display_name_ta} ({m.display_name})</span>
+                    </div>
+                    <span className="font-display shrink-0 text-sm font-bold">{formatPaiseInr(m.total_earned_paise)}</span>
+                  </li>
+                );
+              })}
             </ul>
           </div>
 
-          <div className="mt-4 rounded-2xl p-4" style={{ backgroundColor: 'var(--tile-sage)' }}>
+          <div className="mt-5 rounded-2xl p-4" style={{ backgroundColor: 'var(--tile-sage)' }}>
             <div className="flex items-center justify-between text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
               <span>Total Member Earnings</span>
               <span className="k-badge-trend-up">{members.length} active</span>
@@ -533,27 +619,46 @@ export function ReportsPage() {
           </div>
         </section>
 
-        <section className="k-card space-y-4 p-5" aria-label="Order fulfilment metrics">
+        <section className="k-card space-y-4 p-6" aria-label="Order fulfilment metrics">
           <h2 className="k-card-title">
             <Gauge className="h-5 w-5" aria-hidden="true" />
             Order Fulfillment Metrics
           </h2>
           <div>
-            <div className="flex items-end justify-between">
-              <div className="flex items-center gap-2">
-                <Truck className="h-4 w-4" style={{ color: 'var(--primary-500)' }} aria-hidden="true" />
-                <span className="text-sm font-semibold">On-Time Delivery Rate</span>
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
+                  style={{ backgroundColor: 'var(--tile-mint)', color: 'var(--primary-600)' }}
+                  aria-hidden="true"
+                >
+                  <Truck className="h-4 w-4" />
+                </span>
+                <div>
+                  <div className="text-sm font-semibold">On-Time Delivery Rate</div>
+                  <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                    Orders delivered by committed date
+                  </div>
+                </div>
               </div>
-              <span className="font-display text-2xl font-bold">{fulfilment.onTimePct}%</span>
+              <span className="font-display text-2xl font-bold">
+                {fulfilment.onTimePct === null ? '—' : `${fulfilment.onTimePct}%`}
+              </span>
             </div>
-            <div className="k-progress k-progress-lg mt-2">
-              <span style={{ width: `${fulfilment.onTimePct}%` }} />
+            <div className="k-progress k-progress-lg mt-2.5">
+              <span style={{ width: `${fulfilment.onTimePct ?? 0}%`, backgroundColor: '#1E9E76' }} />
             </div>
           </div>
 
-          <div className="flex items-center justify-between rounded-xl border p-3" style={{ borderColor: 'var(--border)' }}>
-            <div className="flex items-center gap-2">
-              <Clock className="h-4 w-4" style={{ color: 'var(--coral-500)' }} aria-hidden="true" />
+          <div className="flex items-center justify-between rounded-2xl border p-3.5" style={{ borderColor: 'var(--border)' }}>
+            <div className="flex items-center gap-2.5">
+              <span
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
+                style={{ backgroundColor: 'var(--tile-blush)', color: 'var(--coral-500)' }}
+                aria-hidden="true"
+              >
+                <Clock className="h-4 w-4" />
+              </span>
               <div>
                 <div className="text-xs font-bold">Average Order Cycle Time</div>
                 <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
@@ -565,14 +670,32 @@ export function ReportsPage() {
           </div>
 
           <div className="grid grid-cols-3 gap-2.5 text-center">
-            <Count tone="var(--tile-mint)" fg="var(--success-500)" value={fulfilment.done} label="On time" />
-            <Count tone="var(--tile-cream)" fg="var(--warning-500)" value={fulfilment.inProgress} label="In progress" />
-            <Count tone="var(--tile-blush)" fg="var(--danger-500)" value={fulfilment.overdue} label="Delayed" />
+            <Count
+              tone="var(--tile-mint)"
+              fg="var(--success-500)"
+              icon={<CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
+              value={fulfilment.done}
+              label="Orders on time"
+            />
+            <Count
+              tone="var(--tile-cream)"
+              fg="var(--warning-500)"
+              icon={<Clock className="h-4 w-4" aria-hidden="true" />}
+              value={fulfilment.inProgress}
+              label="In progress"
+            />
+            <Count
+              tone="var(--tile-blush)"
+              fg="var(--danger-500)"
+              icon={<XCircle className="h-4 w-4" aria-hidden="true" />}
+              value={fulfilment.overdue}
+              label="Delayed"
+            />
           </div>
         </section>
       </div>
 
-      <section className="k-card p-5">
+      <section className="k-card p-6">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="k-card-title">
             <FileText className="h-5 w-5" aria-hidden="true" />
@@ -629,7 +752,8 @@ export function ReportsPage() {
             </div>
           </div>
           <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-            {fulfilment.done} of {orders.length} orders fulfilled ({fulfilment.onTimePct}% on-time delivery rate). Total member payouts distributed: {formatPaiseInr(memberEarningsPaise)}.
+            {fulfilment.done} of {orders.length} orders fulfilled
+            {fulfilment.onTimePct === null ? '' : ` (${fulfilment.onTimePct}% on-time delivery rate)`}. Total member payouts distributed: {formatPaiseInr(memberEarningsPaise)}.
           </p>
         </div>
       </Modal>
@@ -646,13 +770,26 @@ function EmptyChart({ text }: { text: string }) {
   );
 }
 
-function Count({ tone, fg, value, label }: { tone: string; fg: string; value: number; label: string }) {
+function Count({
+  tone,
+  fg,
+  icon,
+  value,
+  label,
+}: {
+  tone: string;
+  fg: string;
+  icon: ReactNode;
+  value: number;
+  label: string;
+}) {
   return (
-    <div className="rounded-2xl px-2 py-3" style={{ backgroundColor: tone }}>
-      <div className="font-display text-2xl font-bold" style={{ color: fg }}>
-        {value}
+    <div className="flex flex-col items-center rounded-2xl px-2 py-3" style={{ backgroundColor: tone }}>
+      <div className="flex items-center gap-1.5" style={{ color: fg }}>
+        {icon}
+        <span className="font-display text-xl font-bold">{value}</span>
       </div>
-      <div className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+      <div className="mt-0.5 text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>
         {label}
       </div>
     </div>

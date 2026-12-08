@@ -334,6 +334,11 @@ void main() {
 
       expect(find.textContaining('Needs you'), findsNothing);
       expect(find.byKey(const Key('l01_needs_you_alert')), findsNothing);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('l01_all_on_track')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('Everything is on track'), findsOneWidget);
     });
 

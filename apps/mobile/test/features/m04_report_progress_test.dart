@@ -71,13 +71,13 @@ void main() {
     await tester.drag(find.byType(ListView).first, const Offset(0, -350));
     await tester.pumpAndSettle();
 
-    expect(find.text('You said:'), findsOneWidget);
+    expect(find.text('You said — correct?'), findsOneWidget);
     expect(find.text('20 bags today, 60 → 80'), findsOneWidget);
     expect(find.byKey(const Key('m04_save_btn')), findsOneWidget);
     expect(find.byKey(const Key('m04_say_again_btn')), findsOneWidget);
     expect(
       container.read(lastSpokenTextProvider),
-      '20 bags. Total 80. Shall I save?',
+      'You said 20 bags. Total 80. Correct?',
     );
 
     final saveBtn = find.byKey(const Key('m04_save_btn'));

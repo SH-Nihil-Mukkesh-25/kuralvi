@@ -127,4 +127,30 @@ abstract final class KuralviColors {
   );
 
   static const LinearGradient gradientEarn = headerGradient;
+
+  // Low-literacy aids (member app). Rupee notes use the real note colour
+  // families so members can match the picture to the money they hold.
+  static const Color note500 = Color(0xFF9A978C); // stone grey
+  static const Color note200 = Color(0xFFF2B630); // bright yellow
+  static const Color note100 = Color(0xFFA996D6); // lavender
+  static const Color note50 = Color(0xFF4DB8D8); // fluorescent blue
+  static const Color note20 = Color(0xFFBFCB3E); // greenish yellow
+  static const Color note10 = Color(0xFF8B5A3C); // chocolate brown
+  static const Color noteCoin = Color(0xFFC9C9C9); // silver
+  static const Color noteInk = Color(0xFF1E1E1E);
+  static const Color bagEmpty = Color(0xFFB7C7BE);
+
+  /// Traffic-light work status (always shown with an icon and a word).
+  static const Color lightGreen = Color(0xFF1E9E4A);
+  static const Color lightYellow = Color(0xFFB7800A);
+  static const Color lightRed = Color(0xFFD93025);
+
+  /// Digital Sakhi assisted-mode banner: ink on sand, >= 4.5:1.
+  static const Color assistContainer = Color(0xFFFFE8C7);
+  static const Color assistIcon = Color(0xFF8A4B00);
+  static const Color assistText = Color(0xFF5C3200);
+
+  /// "Check first" / simulated notices.
+  static const Color cautionContainer = Color(0xFFFFF7EA);
+  static const Color cautionBorder = Color(0xFFF3DFC1);
 }

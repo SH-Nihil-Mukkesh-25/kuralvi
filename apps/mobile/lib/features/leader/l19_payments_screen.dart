@@ -11,9 +11,14 @@ import 'package:kuralvi_mobile/core/db/kuralvi_database.dart';
 import 'package:kuralvi_mobile/core/oplog/uuidv7.dart';
 import 'package:kuralvi_mobile/data/models/models.dart';
 import 'package:kuralvi_mobile/features/leader/shared/order_progress.dart';
+import 'package:kuralvi_mobile/features/member/simple_ui.dart';
 import 'package:kuralvi_mobile/theme/kuralvi_theme.dart';
 import 'package:kuralvi_mobile/widgets/kuralvi_widgets.dart';
 import 'package:kuralvi_mobile/widgets/leader_ui_chrome.dart';
+
+/// A due payout above this many times the member's own average paid amount
+/// is left out of "pay all" so the leader opens and checks it on its own.
+final payoutFlagMultiplierProvider = Provider<int>((_) => 3);
 
 enum _PaymentsTab { thisOrder, allPayments, ledger }
 
@@ -459,8 +464,9 @@ class _L19PaymentsScreenState extends ConsumerState<L19PaymentsScreen> {
   Future<void> _confirmPayAll(
     Order order,
     List<Payment> due,
-    int amount,
-  ) async {
+    int amount, {
+    required bool payAll,
+  }) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -491,7 +497,7 @@ class _L19PaymentsScreenState extends ConsumerState<L19PaymentsScreen> {
       maskedUpi: 'batch••@okaxis',
       note: '${order.product}, all due',
       firstName: '${due.length} members',
-      payAll: true,
+      payAll: payAll,
       autoStart: true,
     );
   }
@@ -573,10 +579,30 @@ class _L19PaymentsScreenState extends ConsumerState<L19PaymentsScreen> {
         r.payment?.status == PaymentStatus.due;
     final sortedRows = [...rows.where(isDue), ...rows.where((r) => !isDue(r))];
 
-    final duePayments = orderPayments
+    final allDue = orderPayments
         .where(
           (p) => p.status == PaymentStatus.due && !queuedIds.contains(p.id),
         )
+        .toList(growable: false);
+    // Deterministic check: unusually large payouts are never bulk-paid.
+    final split = splitNormalAndFlaggedPayouts(
+      due: [
+        for (final p in allDue)
+          (id: p.id, memberId: p.memberId, amount: p.amount),
+      ],
+      paidHistory: [
+        for (final p in data.allPayments)
+          if (p.status == PaymentStatus.paid)
+            (memberId: p.memberId, amount: p.amount),
+      ],
+      multiplier: ref.watch(payoutFlagMultiplierProvider),
+    );
+    final flaggedIds = {for (final f in split.flagged) f.id};
+    final duePayments = allDue
+        .where((p) => !flaggedIds.contains(p.id))
+        .toList(growable: false);
+    final flaggedPayments = allDue
+        .where((p) => flaggedIds.contains(p.id))
         .toList(growable: false);
     final dueButtonAmount = duePayments.fold<int>(0, (s, p) => s + p.amount);
 
@@ -659,6 +685,7 @@ class _L19PaymentsScreenState extends ConsumerState<L19PaymentsScreen> {
                             selectedOrder,
                             duePayments,
                             dueButtonAmount,
+                            payAll: flaggedPayments.isEmpty,
                           ),
                         ),
                   icon: const Icon(
@@ -666,9 +693,20 @@ class _L19PaymentsScreenState extends ConsumerState<L19PaymentsScreen> {
                     size: 20,
                   ),
                   label: Text(
-                    'Pay all due, ${_formatRupeesIndian(dueButtonAmount)}',
+                    flaggedPayments.isEmpty
+                        ? 'Pay all due, ${_formatRupeesIndian(dueButtonAmount)}'
+                        : 'Pay all usual, '
+                              '${_formatRupeesIndian(dueButtonAmount)}',
                   ),
                 ),
+                if (flaggedPayments.isNotEmpty) ...[
+                  const SizedBox(height: KuralviSpacing.s12),
+                  _FlaggedPayoutsBox(
+                    payments: flaggedPayments,
+                    membersById: data.membersById,
+                    multiplier: ref.watch(payoutFlagMultiplierProvider),
+                  ),
+                ],
               ],
             ),
           ),
@@ -1572,6 +1610,51 @@ class _UpiPaySheetState extends State<_UpiPaySheet> {
             ),
           },
         ),
+      ),
+    );
+  }
+}
+
+/// Payouts held back from "pay all" because they are much larger than the
+/// member's usual amount. Each is paid from its own row after a check.
+class _FlaggedPayoutsBox extends StatelessWidget {
+  const _FlaggedPayoutsBox({
+    required this.payments,
+    required this.membersById,
+    required this.multiplier,
+  });
+
+  final List<Payment> payments;
+  final Map<String, Member> membersById;
+  final int multiplier;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('l19_flagged_box'),
+      padding: const EdgeInsets.all(KuralviSpacing.s12),
+      decoration: BoxDecoration(
+        color: KuralviColors.cautionContainer,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: KuralviColors.cautionBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Check first: more than $multiplier× the usual amount',
+            style: KuralviTypography.label.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: KuralviSpacing.s4),
+          for (final p in payments)
+            Text(
+              '${membersById[p.memberId]?.name ?? p.memberId}: '
+              '${_formatRupeesIndian(p.amount)}. Pay from her row below.',
+              style: KuralviTypography.caption,
+            ),
+        ],
       ),
     );
   }

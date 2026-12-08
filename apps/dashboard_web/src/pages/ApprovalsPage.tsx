@@ -166,7 +166,7 @@ export function ApprovalsPage() {
                 No payout batch released yet.
               </p>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="k-table-wrap">
                 <table className="k-table">
                   <thead>
                     <tr>

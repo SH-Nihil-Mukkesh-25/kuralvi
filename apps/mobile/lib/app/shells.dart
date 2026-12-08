@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:kuralvi_domain/kuralvi_domain.dart';
 import 'package:kuralvi_l10n/kuralvi_l10n.dart';
 import 'package:kuralvi_mobile/app/providers.dart';
+import 'package:kuralvi_mobile/features/member/member_assist.dart';
 import 'package:kuralvi_mobile/theme/kuralvi_theme.dart';
 import 'package:kuralvi_mobile/widgets/kuralvi_drawer.dart';
 import 'package:kuralvi_mobile/widgets/kuralvi_widgets.dart';
@@ -273,6 +274,10 @@ class KuralviPageScaffold extends ConsumerWidget {
           onStopReadAloud: () => unawaited(stopUiSpeech(ref)),
           extraActions: extraActions,
         ),
+        // Report screens carry their own big mic; one mic per screen.
+        bottomNavigationBar: isMemberSpoke && !routePath.endsWith('/report')
+            ? const MemberActionBar()
+            : null,
         body: useCurvedSheet
             ? ClipRRect(
                 borderRadius: const BorderRadius.vertical(
@@ -282,9 +287,18 @@ class KuralviPageScaffold extends ConsumerWidget {
                   color: KuralviColors.surface,
                   child: Column(
                     children: [
+                      if (isMemberSpoke) const AssistedBanner(),
                       if (!isOnline)
                         OfflineBanner(onTap: () => context.push('/offline')),
-                      Expanded(child: body),
+                      Expanded(
+                        child: isMemberSpoke
+                            ? MemberAutoSpeak(
+                                key: ValueKey('autospeak_$routePath'),
+                                text: spokenSummary ?? title,
+                                child: body,
+                              )
+                            : body,
+                      ),
                     ],
                   ),
                 ),

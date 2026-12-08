@@ -7,6 +7,7 @@ import 'package:kuralvi_domain/kuralvi_domain.dart' show Role;
 import 'package:kuralvi_mobile/app/providers.dart';
 import 'package:kuralvi_mobile/app/shells.dart';
 import 'package:kuralvi_mobile/data/models/models.dart';
+import 'package:kuralvi_mobile/features/leader/leader_today.dart';
 import 'package:kuralvi_mobile/features/leader/shared/order_progress.dart';
 import 'package:kuralvi_mobile/theme/kuralvi_theme.dart';
 import 'package:kuralvi_mobile/widgets/kuralvi_widgets.dart';
@@ -226,6 +227,15 @@ class _L01LeaderHomeScreenState extends ConsumerState<L01LeaderHomeScreen> {
       ),
       gap20,
       _NeedsYouSection(alerts: data.alerts, isTa: isTa),
+      gap20,
+      LeaderTodayCard(
+        key: ValueKey('l01_today_$_loadedRevision'),
+        activeOrders: data.activeOrders,
+        membersBehind: {for (final a in data.alerts) a.alert.memberId}.length,
+        dueRupees: data.metrics.pendingPayoutsTotal,
+        dueMembers: data.dueMemberCount,
+        isTa: isTa,
+      ),
       gap20,
       _ActiveOrdersSection(
         orders: data.activeOrders,
@@ -882,8 +892,9 @@ class _NeedsYouSection extends StatelessWidget {
       );
     }
 
-    final topAlert = alerts.first;
-    final extra = alerts.length - 1;
+    const maxShown = 3;
+    final shown = alerts.take(maxShown).toList(growable: false);
+    final extra = alerts.length - shown.length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -900,11 +911,16 @@ class _NeedsYouSection extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: Column(
             children: [
-              _AlertRow(
-                key: const Key('l01_needs_you_alert'),
-                entry: topAlert,
-                isTa: isTa,
-              ),
+              for (var i = 0; i < shown.length; i++) ...[
+                if (i > 0) const Divider(height: 1, color: Color(0xFFF3DFC1)),
+                _AlertRow(
+                  key: Key(
+                    i == 0 ? 'l01_needs_you_alert' : 'l01_needs_you_alert_$i',
+                  ),
+                  entry: shown[i],
+                  isTa: isTa,
+                ),
+              ],
               if (extra > 0) ...[
                 const Divider(height: 1, color: Color(0xFFF3DFC1)),
                 InkWell(
@@ -1012,12 +1028,9 @@ class _AlertRow extends StatelessWidget {
         side: const BorderSide(color: Color(0xFFE5D2B5)),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         minimumSize: const Size(0, 40),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       ),
-      onPressed: () =>
-          context.push('/l/orders/${alert.orderId}?tab=progress'),
+      onPressed: () => context.push('/l/orders/${alert.orderId}?tab=progress'),
       child: Text(isTa ? 'பார்க்க' : 'Review'),
     );
 

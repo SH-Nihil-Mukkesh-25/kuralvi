@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:kuralvi_l10n/kuralvi_l10n.dart';
 import 'package:kuralvi_mobile/app/providers.dart';
 import 'package:kuralvi_mobile/app/shells.dart';
@@ -108,6 +109,13 @@ class _S08HelpScreenState extends ConsumerState<S08HelpScreen> {
             },
             icon: const Icon(Icons.call_rounded),
             label: Text('${l10n.s08ContactLeader} · +91 98400 10001'),
+          ),
+          const SizedBox(height: KuralviSpacing.s12),
+          OutlinedButton.icon(
+            key: const Key('s08_ivr_btn'),
+            onPressed: () => unawaited(context.push('/ivr')),
+            icon: const Icon(Icons.phone_missed_rounded),
+            label: const Text('Missed-call line (Simulated)'),
           ),
         ],
       ),

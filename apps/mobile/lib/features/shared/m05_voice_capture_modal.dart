@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:kuralvi_domain/kuralvi_domain.dart' show Role;
 import 'package:kuralvi_l10n/kuralvi_l10n.dart';
 import 'package:kuralvi_mobile/app/providers.dart';
 import 'package:kuralvi_mobile/core/voice/nlu/grammar.dart';
@@ -10,6 +11,7 @@ import 'package:kuralvi_mobile/core/voice/nlu/nlu_router.dart';
 import 'package:kuralvi_mobile/core/voice/recorder/voice_recorder.dart';
 import 'package:kuralvi_mobile/core/voice/stt/stt_engine.dart';
 import 'package:kuralvi_mobile/core/voice/tts/tts_engine.dart';
+import 'package:kuralvi_mobile/features/member/simple_ui.dart';
 import 'package:kuralvi_ui/kuralvi_ui.dart';
 
 /// Pure presentation widget for M05 Voice Capture fullscreen dim modal
@@ -287,6 +289,7 @@ class _M05VoiceCaptureScreenState extends ConsumerState<M05VoiceCaptureScreen> {
         expectedIntentHint: widget.intentHint,
       );
       if (!mounted) return;
+      if (_routeMemberQuestion(outcome)) return;
       setState(() {
         _transcript = sttOutcome.result.transcript;
         _routingResult = outcome;
@@ -318,11 +321,31 @@ class _M05VoiceCaptureScreenState extends ConsumerState<M05VoiceCaptureScreen> {
       expectedIntentHint: widget.intentHint,
     );
     if (!mounted) return;
+    if (_routeMemberQuestion(outcome)) return;
     setState(() {
       _transcript = trimmed;
       _routingResult = outcome;
       _showKeypad = false;
     });
+  }
+
+  /// Member questions ("how much have I earned?", "why is it less?", "how is
+  /// my work?") go straight to the screen that answers them aloud. Returns
+  /// true when it navigated. Leaders keep the confirm-card flow.
+  bool _routeMemberQuestion(NluRoutingResult outcome) {
+    final role = ref.read(activeProfileProvider).role;
+    if (role == Role.leader || role == Role.operator) return false;
+    final intent = outcome.result.intent;
+    const questionIntents = {
+      VoiceIntent.askEarnings,
+      VoiceIntent.askWhy,
+      VoiceIntent.askStatus,
+    };
+    if (!questionIntents.contains(intent)) return false;
+    final route = memberVoiceRouteFor(intent);
+    if (route == null) return false;
+    context.go(route);
+    return true;
   }
 
   @override

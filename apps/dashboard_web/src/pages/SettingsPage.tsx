@@ -7,8 +7,8 @@ import { getTranslations } from '../i18n/translations';
 
 const DISCLOSURES = [
   {
-    title: 'OTP Sign-In (Simulated)',
-    body: 'Prototype uses fixed demo OTP 123456 instead of SMS carrier OTP.',
+    title: 'Leader Sign-In (Sandbox Auth)',
+    body: 'Uses local SHG Group Leader credentials with automatic offline workspace support.',
   },
   {
     title: 'UPI Payouts (Simulated — no real money moved)',
@@ -33,7 +33,7 @@ const DISCLOSURES = [
 ];
 
 export function SettingsPage() {
-  const { api, session, isDemoMode, resetDemoData, isOnline, setIsOnline, apiBaseUrl, locale } = useApp();
+  const { api, session, isLocalMode, resetLocalData, isOnline, setIsOnline, apiBaseUrl, locale } = useApp();
   const t = getTranslations(locale);
   const queryClient = useQueryClient();
 
@@ -179,19 +179,19 @@ export function SettingsPage() {
           </label>
         </div>
 
-        {isDemoMode && (
+        {isLocalMode && (
           <div className="flex flex-wrap items-center justify-between gap-4 p-5">
             <div>
               <div className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
-                Interactive Leader Demo Data
+                Local Workspace Storage
               </div>
               <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                Stored locally in browser storage. Reset anytime to restore Mullai SHG sample orders and payouts.
+                Stored locally in browser storage. Reset anytime to restore baseline Mullai SHG records.
               </div>
             </div>
-            <button type="button" onClick={resetDemoData} className="k-btn k-btn-ghost">
+            <button type="button" onClick={resetLocalData} className="k-btn k-btn-ghost">
               <RotateCcw className="h-4 w-4" aria-hidden="true" />
-              Reset Demo Data
+              Reset Local Data
             </button>
           </div>
         )}
@@ -201,7 +201,7 @@ export function SettingsPage() {
             {t.w11.apiBaseUrlLabel}
           </div>
           <div className="mt-1 font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>
-            {isDemoMode ? 'LocalDemoApiClient (localStorage sandbox)' : apiBaseUrl}
+            {isLocalMode ? 'Local SHG Workspace (Offline-first)' : apiBaseUrl}
           </div>
         </div>
       </div>

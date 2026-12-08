@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:kuralvi_l10n/kuralvi_l10n.dart';
+import 'package:kuralvi_mobile/features/member/simple_ui.dart';
 import 'package:kuralvi_ui/kuralvi_ui.dart';
 
 export 'package:kuralvi_mobile/widgets/leader_ui_chrome.dart'
@@ -108,10 +109,7 @@ String spokenRupees(int rupees, {required bool isTa}) {
   if (isTa) {
     return speakNumbers(rupees * 100);
   }
-  final absVal = rupees.abs();
-  final unit = absVal == 1 ? 'rupee' : 'rupees';
-  final prefix = rupees < 0 ? 'minus ' : '';
-  return '$prefix${formatInr(absVal)} $unit';
+  return spokenRupeesIndianEn(rupees);
 }
 
 /// Replaces inline `₹4,200` tokens with spoken rupee words before TTS.
@@ -175,10 +173,11 @@ class MemberDoneView extends StatelessWidget {
             Text(
               sentence,
               textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                height: 1.4,
-                color: KuralviColors.textPrimary,
-              ) ??
+              style:
+                  Theme.of(context).textTheme.titleLarge?.copyWith(
+                    height: 1.4,
+                    color: KuralviColors.textPrimary,
+                  ) ??
                   KuralviTypography.title,
             ),
             const SizedBox(height: KuralviSpacing.s32),

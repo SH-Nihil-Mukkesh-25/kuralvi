@@ -177,7 +177,7 @@ void main() {
       await tester.pump();
       expect(
         container.read(lastSpokenTextProvider),
-        '4,200 rupees sent to your UPI.',
+        'four thousand two hundred rupees sent to your UPI.',
       );
 
       // Reply by voice -> calm confirmation -> Done -> Home
@@ -198,7 +198,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('m10_reply_done_btn')));
       await tester.pumpAndSettle();
-      expect(find.text('(1 new)'), findsOneWidget);
+      expect(find.text('Messages (1 new)'), findsOneWidget);
     },
   );
 }

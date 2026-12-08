@@ -41,7 +41,9 @@ class M12MeScreen extends ConsumerWidget {
     required bool readHomeAloud,
     required String languageCode,
   }) async {
-    await ref.read(appSettingsStoreProvider).save(
+    await ref
+        .read(appSettingsStoreProvider)
+        .save(
           PersistedAppSettings(
             textScaleFactor: textScaleFactor,
             readHomeAloud: readHomeAloud,
@@ -78,157 +80,198 @@ class M12MeScreen extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(KuralviSpacing.s16),
-                decoration: BoxDecoration(
-                  color: memberMintBg,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: KuralviColors.border),
-                ),
-                child: Row(
-                  children: [
-                    MemberAvatar(name: profile.name, size: 64),
-                    const SizedBox(width: KuralviSpacing.s16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            profile.name,
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                          Text(
-                            profile.groupName,
-                            style: memberBody16.copyWith(
-                              color: KuralviColors.textSecondary,
-                            ),
-                          ),
-                          if (phone.isNotEmpty) ...[
-                            const SizedBox(height: 2),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(KuralviSpacing.s16),
+                  decoration: BoxDecoration(
+                    color: memberMintBg,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: KuralviColors.border),
+                  ),
+                  child: Row(
+                    children: [
+                      MemberAvatar(name: profile.name, size: 64),
+                      const SizedBox(width: KuralviSpacing.s16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                             Text(
-                              phone,
-                              key: const Key('m12_phone'),
+                              profile.name,
+                              style: Theme.of(context).textTheme.titleLarge,
+                            ),
+                            Text(
+                              profile.groupName,
                               style: memberBody16.copyWith(
                                 color: KuralviColors.textSecondary,
                               ),
                             ),
+                            if (phone.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                phone,
+                                key: const Key('m12_phone'),
+                                style: memberBody16.copyWith(
+                                  color: KuralviColors.textSecondary,
+                                ),
+                              ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: KuralviSpacing.s24),
+                Text(
+                  t('Language', 'மொழி'),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: KuralviSpacing.s12),
+                SegmentedTabs<String>(
+                  selected: isTa ? 'ta' : 'en',
+                  onChanged: (code) {
+                    ref.read(localeProvider.notifier).state = Locale(code);
+                    unawaited(
+                      _persistSettings(
+                        ref,
+                        textScaleFactor: settings.textScaleFactor,
+                        readHomeAloud: settings.readHomeAloud,
+                        languageCode: code,
+                      ),
+                    );
+                  },
+                  items: const [
+                    SegmentedTabItem(value: 'ta', label: 'தமிழ்'),
+                    SegmentedTabItem(value: 'en', label: 'English'),
+                  ],
+                ),
+                const SizedBox(height: KuralviSpacing.s24),
+                Text(
+                  t('Text size', 'எழுத்து அளவு'),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: KuralviSpacing.s12),
+                SegmentedTabs<int>(
+                  selected: scaleIndex,
+                  onChanged: (i) {
+                    final nextScale = _scales[i];
+                    ref.read(appSettingsProvider.notifier).state = settings
+                        .copyWith(textScaleFactor: nextScale);
+                    unawaited(
+                      _persistSettings(
+                        ref,
+                        textScaleFactor: nextScale,
+                        readHomeAloud: settings.readHomeAloud,
+                        languageCode: lang,
+                      ),
+                    );
+                  },
+                  items: [
+                    SegmentedTabItem(value: 0, label: t('Normal', 'சாதாரணம்')),
+                    SegmentedTabItem(value: 1, label: t('Large', 'பெரியது')),
+                    SegmentedTabItem(
+                      value: 2,
+                      label: t('Extra large', 'மிகப் பெரியது'),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(height: KuralviSpacing.s24),
-              Text(
-                t('Language', 'மொழி'),
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: KuralviSpacing.s12),
-              SegmentedTabs<String>(
-                selected: isTa ? 'ta' : 'en',
-                onChanged: (code) {
-                  ref.read(localeProvider.notifier).state = Locale(code);
-                  unawaited(
-                    _persistSettings(
-                      ref,
-                      textScaleFactor: settings.textScaleFactor,
-                      readHomeAloud: settings.readHomeAloud,
-                      languageCode: code,
+                const SizedBox(height: KuralviSpacing.s16),
+                SwitchListTile(
+                  key: const Key('m12_read_home_switch'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    t(
+                      'Read every screen aloud when it opens',
+                      'ஒவ்வொரு திரையும் திறக்கும்போது வாசி',
                     ),
-                  );
-                },
-                items: const [
-                  SegmentedTabItem(value: 'ta', label: 'தமிழ்'),
-                  SegmentedTabItem(value: 'en', label: 'English'),
-                ],
-              ),
-              const SizedBox(height: KuralviSpacing.s24),
-              Text(
-                t('Text size', 'எழுத்து அளவு'),
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: KuralviSpacing.s12),
-              SegmentedTabs<int>(
-                selected: scaleIndex,
-                onChanged: (i) {
-                  final nextScale = _scales[i];
-                  ref.read(appSettingsProvider.notifier).state = settings
-                      .copyWith(textScaleFactor: nextScale);
-                  unawaited(
-                    _persistSettings(
-                      ref,
-                      textScaleFactor: nextScale,
-                      readHomeAloud: settings.readHomeAloud,
-                      languageCode: lang,
-                    ),
-                  );
-                },
-                items: [
-                  SegmentedTabItem(value: 0, label: t('Normal', 'சாதாரணம்')),
-                  SegmentedTabItem(value: 1, label: t('Large', 'பெரியது')),
-                  SegmentedTabItem(
-                    value: 2,
-                    label: t('Extra large', 'மிகப் பெரியது'),
+                    style: memberBody18,
                   ),
-                ],
-              ),
-              const SizedBox(height: KuralviSpacing.s16),
-              SwitchListTile(
-                key: const Key('m12_read_home_switch'),
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  t(
-                    'Read Home aloud when I open the app',
-                    'ஆப்பைத் திறக்கும்போது முகப்பை வாசி',
+                  value: settings.readHomeAloud,
+                  onChanged: (v) {
+                    ref.read(appSettingsProvider.notifier).state = settings
+                        .copyWith(readHomeAloud: v);
+                    unawaited(
+                      _persistSettings(
+                        ref,
+                        textScaleFactor: settings.textScaleFactor,
+                        readHomeAloud: v,
+                        languageCode: lang,
+                      ),
+                    );
+                  },
+                ),
+                SwitchListTile(
+                  key: const Key('m12_slow_speech_switch'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    t('Speak slowly', 'மெதுவாகப் பேசு'),
+                    style: memberBody18,
                   ),
-                  style: memberBody18,
+                  value: settings.slowSpeech,
+                  onChanged: (v) {
+                    ref.read(appSettingsProvider.notifier).state = settings
+                        .copyWith(slowSpeech: v);
+                    unawaited(
+                      speakUiSummary(
+                        ref,
+                        t('This is how I will speak.', 'இப்படிப் பேசுவேன்.'),
+                      ),
+                    );
+                  },
                 ),
-                value: settings.readHomeAloud,
-                onChanged: (v) {
-                  ref.read(appSettingsProvider.notifier).state = settings
-                      .copyWith(readHomeAloud: v);
-                  unawaited(
-                    _persistSettings(
-                      ref,
-                      textScaleFactor: settings.textScaleFactor,
-                      readHomeAloud: v,
-                      languageCode: lang,
+                const SizedBox(height: KuralviSpacing.s8),
+                const Divider(),
+                const SizedBox(height: KuralviSpacing.s8),
+                ListTile(
+                  key: const Key('m12_help'),
+                  minTileHeight: 56,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(
+                    Icons.help_outline_rounded,
+                    size: 28,
+                    color: KuralviColors.primary,
+                  ),
+                  title: Text(
+                    t('Help videos', 'உதவி வீடியோக்கள்'),
+                    style: memberBody18,
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded, size: 28),
+                  onTap: () => unawaited(context.push('/help')),
+                ),
+                ListTile(
+                  key: const Key('m12_ivr'),
+                  minTileHeight: 56,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(
+                    Icons.phone_missed_rounded,
+                    size: 28,
+                    color: KuralviColors.primary,
+                  ),
+                  title: Text(
+                    t(
+                      'Missed-call line (Simulated)',
+                      'மிஸ்டு கால் வரி (மாதிரி)',
                     ),
-                  );
-                },
-              ),
-              const SizedBox(height: KuralviSpacing.s8),
-              const Divider(),
-              const SizedBox(height: KuralviSpacing.s8),
-              ListTile(
-                key: const Key('m12_help'),
-                minTileHeight: 56,
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(
-                  Icons.help_outline_rounded,
-                  size: 28,
-                  color: KuralviColors.primary,
+                    style: memberBody18,
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded, size: 28),
+                  onTap: () => unawaited(context.push('/ivr')),
                 ),
-                title: Text(
-                  t('Help videos', 'உதவி வீடியோக்கள்'),
-                  style: memberBody18,
+                const SizedBox(height: KuralviSpacing.s24),
+                FilledButton.tonal(
+                  key: const Key('m12_logout'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 56),
+                    textStyle: KuralviTypography.subtitle.copyWith(
+                      fontSize: 18,
+                    ),
+                  ),
+                  onPressed: () =>
+                      unawaited(_confirmLogout(context, ref, isTa)),
+                  child: Text(t('Log out', 'வெளியேறு')),
                 ),
-                trailing: const Icon(Icons.chevron_right_rounded, size: 28),
-                onTap: () => unawaited(context.push('/help')),
-              ),
-              const SizedBox(height: KuralviSpacing.s24),
-              FilledButton.tonal(
-                key: const Key('m12_logout'),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(double.infinity, 56),
-                  textStyle: KuralviTypography.subtitle.copyWith(fontSize: 18),
-                ),
-                onPressed: () => unawaited(_confirmLogout(context, ref, isTa)),
-                child: Text(t('Log out', 'வெளியேறு')),
-              ),
-            ],
+              ],
             ),
           ),
         );

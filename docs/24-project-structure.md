@@ -115,5 +115,5 @@ flutter run -d chrome  (inside apps/dashboard_web)
 cd server && uv sync && uv run alembic upgrade head
 uv run uvicorn app.main:app --reload
 uv run pytest
-uv run python scripts/seed_demo.py
+uv run python -m scripts.seed_demo
 ```

@@ -21,6 +21,7 @@ import 'package:kuralvi_mobile/data/repositories/repositories.dart';
 import 'package:kuralvi_mobile/features/member/m03_home_screen.dart';
 import 'package:kuralvi_mobile/features/shared/s04_voice_consent_screen.dart';
 import 'package:kuralvi_mobile/features/shared/s06_mic_test_screen.dart';
+import 'package:kuralvi_mobile/features/shared/s07_settings_screen.dart';
 import 'package:kuralvi_ui/kuralvi_ui.dart';
 
 import '../helpers/fake_voice.dart';
@@ -457,6 +458,8 @@ void main() {
         expect(find.textContaining('15'), findsAtLeastNWidgets(1));
 
         // Navigate via Home Messages row -> M10 Messages cleanly inside app
+        await tester.ensureVisible(find.byKey(const Key('m03_row_messages')));
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('m03_row_messages')));
         await tester.pumpAndSettle();
         await tester.tap(find.text('▶ கேட்க').first);
@@ -476,7 +479,12 @@ void main() {
         await tester.scrollUntilVisible(
           find.textContaining('UPI payments are simulated'),
           200,
-          scrollable: find.byType(Scrollable).first,
+          scrollable: find
+              .descendant(
+                of: find.byType(S07SettingsScreen),
+                matching: find.byType(Scrollable),
+              )
+              .first,
         );
         expect(
           find.textContaining('UPI payments are simulated'),
@@ -487,8 +495,14 @@ void main() {
         await tester.scrollUntilVisible(
           find.byKey(const Key('s07_sync_now_btn')),
           -200,
-          scrollable: find.byType(Scrollable).first,
+          scrollable: find
+              .descendant(
+                of: find.byType(S07SettingsScreen),
+                matching: find.byType(Scrollable),
+              )
+              .first,
         );
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('s07_sync_now_btn')));
         await tester.pump();
         expect(container.read(syncStateProvider), SyncVisualState.queued);

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, PackageOpen, Plus } from 'lucide-react';
+import { ArrowLeft, Plus } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -16,6 +16,7 @@ import {
 import { MemberAvatar } from '../components/MemberAvatar';
 import { Modal } from '../components/Modal';
 import { PageHeader } from '../components/PageHeader';
+import { ProductThumbnail } from '../components/ProductThumbnail';
 import { StatusChip } from '../components/StatusChip';
 import { useApp } from '../context/AppContext';
 import { costOrder, formatPaiseInr, formatTimeHms } from '../domain/money';
@@ -171,9 +172,8 @@ export function OrderDetailPage() {
       </div>
 
       <PageHeader
-        icon={<PackageOpen className="h-6 w-6" aria-hidden="true" />}
-        iconBg="var(--tile-peach)"
-        iconColor="var(--coral-500)"
+        icon={<ProductThumbnail productName={order.product_name} size="lg" />}
+        iconBg="transparent"
         title={`${isTa ? order.product_name_ta : order.product_name} (${order.id})`}
         subtitle={`Buyer: ${order.buyer_name} · Deadline ${order.deadline} (${detail.days_remaining}d remaining)`}
         badge={<StatusChip kind={st.kind} label={st.label} />}

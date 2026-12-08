@@ -111,11 +111,10 @@ void main() {
       expect(find.text('Mullai SHG'), findsOneWidget);
       expect(find.text('My Work'), findsOneWidget);
       expect(find.text('(60 of 120 bags)'), findsOneWidget);
-      expect(find.text('Report Progress'), findsOneWidget);
+      expect(find.text('Say my work'), findsOneWidget);
       expect(find.text('My Earnings'), findsOneWidget);
       expect(find.text('₹4,200'), findsOneWidget);
-      expect(find.text('Messages'), findsOneWidget);
-      expect(find.text('(2 new)'), findsOneWidget);
+      expect(find.text('Messages (2 new)'), findsOneWidget);
       expect(find.textContaining('ORD-0108'), findsNothing);
       expect(find.text('Call Kavitha'), findsOneWidget);
       expect(find.text('Saved on this phone'), findsOneWidget);
@@ -126,7 +125,16 @@ void main() {
         lessThanOrEqualTo(720),
       );
 
-      // No bottom bar, centre mic or drawer on the member side
+      // Low-literacy aids: bag pictures + light on My work, rupee notes on
+      // My money, and the fixed mic + helper bar at the bottom.
+      expect(find.byKey(const Key('bag_progress_view')), findsOneWidget);
+      expect(find.byKey(const Key('work_light_green')), findsOneWidget);
+      expect(find.byKey(const Key('rupee_notes_view')), findsOneWidget);
+      expect(find.byKey(const Key('rupee_note_500')), findsOneWidget);
+      expect(find.byKey(const Key('member_mic_btn')), findsOneWidget);
+      expect(find.byKey(const Key('member_call_helper_btn')), findsOneWidget);
+
+      // No leader bottom tabs, centre orb or drawer on the member side
       expect(find.byType(BottomAppBar), findsNothing);
       expect(find.byType(VoiceOrb), findsNothing);
       expect(find.byType(Drawer), findsNothing);
@@ -140,7 +148,7 @@ void main() {
       expect(
         c.read(lastSpokenTextProvider),
         'Vanakkam Meena. Jute Bags. 60 of 120 bags done. 10 days left. '
-        'You received 4,200 rupees.',
+        'You received four thousand two hundred rupees.',
       );
 
       // Long-press a tile reads it aloud with rupee amount in words
@@ -148,7 +156,7 @@ void main() {
       await tester.pump();
       expect(
         c.read(lastSpokenTextProvider),
-        'My Earnings, 4,200 rupees',
+        'My Earnings, four thousand two hundred rupees',
       );
     },
   );
@@ -164,6 +172,8 @@ void main() {
       const Key('m03_today_details'): M05MyWorkScreen,
     };
     for (final e in spokes.entries) {
+      await tester.ensureVisible(find.byKey(e.key));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(e.key));
       await tester.pumpAndSettle();
       expect(find.byType(e.value), findsOneWidget);
@@ -197,6 +207,16 @@ void main() {
       }
       await tester.pumpAndSettle();
 
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('m04_confirm_card')),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(M04ReportProgressScreen),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       expect(find.text('20 bags today, 60 → 80'), findsOneWidget);
       await tester.ensureVisible(find.byKey(const Key('m04_save_btn')));
       await tester.pumpAndSettle();
@@ -227,6 +247,8 @@ void main() {
       },
     );
 
+    await tester.ensureVisible(find.byKey(const Key('m03_row_call')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('m03_row_call')));
     await tester.pumpAndSettle();
     expect(find.text('Call Kavitha?'), findsOneWidget);
@@ -235,6 +257,34 @@ void main() {
     await tester.tap(find.byKey(const Key('m03_call_confirm_btn')));
     await tester.pumpAndSettle();
     expect(dialed, '+91 98422 10001');
+  });
+
+  testWidgets('Call my helper lists the leader and the Digital Sakhi', (
+    tester,
+  ) async {
+    String? dialed;
+    await open(
+      tester,
+      onDial: (phone) async {
+        dialed = phone;
+        return true;
+      },
+    );
+    await tester.tap(find.byKey(const Key('member_call_helper_btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('helper_sheet')), findsOneWidget);
+    expect(find.byKey(const Key('helper_call_mem_kavitha')), findsOneWidget);
+    expect(find.byKey(const Key('helper_call_mem_lakshmi')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('helper_call_mem_kavitha')));
+    await tester.pumpAndSettle();
+    expect(dialed, '+91 98422 10001');
+  });
+
+  testWidgets('Mic in the bottom bar opens voice capture', (tester) async {
+    await open(tester);
+    await tester.tap(find.byKey(const Key('member_mic_btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('m05_stop_button')), findsOneWidget);
   });
 
   testWidgets('Offline shows Will send when online', (tester) async {

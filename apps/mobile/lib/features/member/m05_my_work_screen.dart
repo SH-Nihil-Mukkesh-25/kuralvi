@@ -8,6 +8,7 @@ import 'package:kuralvi_mobile/app/providers.dart';
 import 'package:kuralvi_mobile/app/shells.dart';
 import 'package:kuralvi_mobile/data/models/models.dart';
 import 'package:kuralvi_mobile/features/member/member_comfort.dart';
+import 'package:kuralvi_mobile/features/member/simple_ui.dart';
 import 'package:kuralvi_mobile/theme/kuralvi_theme.dart';
 import 'package:kuralvi_mobile/widgets/item_sync_badge.dart';
 import 'package:kuralvi_mobile/widgets/kuralvi_widgets.dart';
@@ -426,10 +427,23 @@ class _ActiveWorkCard extends StatelessWidget {
                       style: Theme.of(context).textTheme.headlineSmall,
                     ),
                     const SizedBox(height: KuralviSpacing.s12),
-                    KProgressBar(
-                      value: item.progress,
-                      isBehind: item.isBehind,
-                      height: 12,
+                    // Bag pictures instead of a percent bar, plus a
+                    // green / yellow / red light members read at a glance.
+                    BagProgressView(
+                      done: item.completed,
+                      total: item.assigned,
+                      iconSize: 22,
+                      isTa: isTa,
+                    ),
+                    const SizedBox(height: KuralviSpacing.s8),
+                    WorkLightBadge(
+                      light: workLightFor(
+                        assigned: item.assigned,
+                        completed: item.completed,
+                        daysLeft: item.daysLeft,
+                        isBehind: item.isBehind,
+                      ),
+                      isTa: isTa,
                     ),
                     const SizedBox(height: KuralviSpacing.s16),
                     Row(

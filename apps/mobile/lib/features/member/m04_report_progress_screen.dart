@@ -14,6 +14,7 @@ import 'package:kuralvi_mobile/core/repositories/role_scoped_repository.dart';
 import 'package:kuralvi_mobile/core/voice/nlu/grammar.dart';
 import 'package:kuralvi_mobile/core/voice/nlu/nlu_router.dart';
 import 'package:kuralvi_mobile/data/models/models.dart';
+import 'package:kuralvi_mobile/features/member/member_assist.dart';
 import 'package:kuralvi_mobile/features/member/member_comfort.dart';
 import 'package:kuralvi_mobile/theme/kuralvi_theme.dart';
 import 'package:kuralvi_mobile/widgets/item_sync_badge.dart';
@@ -450,9 +451,10 @@ class _M04ReportProgressScreenState
     if (validationMsg == null) {
       final newTotal = selected.completed + extractedUnits;
       final readBack = isTa
-          ? '${verbaliseTamilNumber(extractedUnits)} ${selected.unit}. '
-                'மொத்தம் ${verbaliseTamilNumber(newTotal)}. சேமிக்கலாமா?'
-          : '$extractedUnits ${selected.unit}. Total $newTotal. Shall I save?';
+          ? 'நீங்கள் ${verbaliseTamilNumber(extractedUnits)} ${selected.unit} '
+                'என்றீர்கள். மொத்தம் ${verbaliseTamilNumber(newTotal)}. சரியா?'
+          : 'You said $extractedUnits ${selected.unit}. Total $newTotal. '
+                'Correct?';
       unawaited(speakUiSummary(ref, readBack));
     } else {
       unawaited(speakUiSummary(ref, validationMsg));
@@ -501,6 +503,12 @@ class _M04ReportProgressScreenState
     try {
       final profile = ref.read(activeProfileProvider);
       final online = ref.read(onlineConnectivityProvider);
+      // A Digital Sakhi recording for this member: log as assisted, with the
+      // helper as reporter, so the audit trail shows who entered it.
+      final assisted = ref.read(assistedSessionProvider);
+      final savedTranscript = assisted == null
+          ? transcript
+          : '${assistedTranscriptTag(assisted)}$transcript';
 
       if (selected.isDbBacked) {
         final now = ref.read(nowProvider)().toLocal();
@@ -517,14 +525,16 @@ class _M04ReportProgressScreenState
               memberId: profile.id,
               workDate: workDate,
               units: units,
-              channel: _mode == _InputMode.voice ? 'voice' : 'manual',
-              reportedByProfileId: profile.id,
-              transcript: transcript,
+              channel: assisted != null
+                  ? 'assisted'
+                  : (_mode == _InputMode.voice ? 'voice' : 'manual'),
+              reportedByProfileId: assisted?.helperId ?? profile.id,
+              transcript: savedTranscript,
             );
       } else {
         final report = await ref
             .read(kuralviRepositoryProvider)
-            .addProgress(selected.orderId, profile.id, units, transcript);
+            .addProgress(selected.orderId, profile.id, units, savedTranscript);
         if (!online) {
           ref.read(pendingSyncItemIdsProvider.notifier).state = {
             ...ref.read(pendingSyncItemIdsProvider),
@@ -729,6 +739,20 @@ class _M04ReportProgressScreenState
                     ),
                     child: Column(
                       children: [
+                        Text(
+                          isTa
+                              ? 'இன்று எத்தனை ${selected.unit} முடித்தீர்கள்?'
+                              : 'How many ${selected.unit} did you finish '
+                                    'today?',
+                          key: const Key('m04_question'),
+                          textAlign: TextAlign.center,
+                          style: memberBody18.copyWith(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            color: KuralviColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: KuralviSpacing.s12),
                         VoiceOrb(
                           key: const Key('m04_voice_mic_btn'),
                           size: 96,
@@ -1086,7 +1110,7 @@ class _ConfirmationCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            isTa ? 'நீங்கள் சொன்னது:' : 'You said:',
+            isTa ? 'நீங்கள் சொன்னது — சரியா?' : 'You said — correct?',
             style: memberSecondary14.copyWith(fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: KuralviSpacing.s8),
@@ -1099,9 +1123,9 @@ class _ConfirmationCard extends StatelessWidget {
                         '${selected.completed} → $newTotal'
                   : '$parsedUnits ${selected.unit} today, '
                         '${selected.completed} → $newTotal',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                color: KuralviColors.primary,
-              ),
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(color: KuralviColors.primary),
             ),
             const SizedBox(height: KuralviSpacing.s8),
             KProgressBar(value: previewProgress, height: 12),
@@ -1274,11 +1298,7 @@ class _HistoryRow extends StatelessWidget {
     );
   }
 
-  static String _relativeDate(
-    DateTime dt,
-    DateTime now, {
-    required bool isTa,
-  }) {
+  static String _relativeDate(DateTime dt, DateTime now, {required bool isTa}) {
     final diff = math.max(0, now.difference(dt).inDays);
     if (diff == 0) return isTa ? 'இன்று' : 'Today';
     if (diff == 1) return isTa ? 'நேற்று' : 'Yesterday';

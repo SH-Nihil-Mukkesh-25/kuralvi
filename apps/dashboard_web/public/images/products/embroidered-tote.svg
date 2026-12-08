@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" fill="none">
+  <rect width="160" height="160" rx="24" fill="#FAF7F0"/>
+  <ellipse cx="80" cy="137" rx="42" ry="7" fill="#E8DFCF"/>
+  <!-- Back strap -->
+  <path d="M58 58C58 30 102 30 102 58" stroke="#C9BCA4" stroke-width="6" stroke-linecap="round"/>
+  <!-- Cream cotton bag body -->
+  <path d="M40 56H120L115 127C114.5 130.5 111.5 133 108 133H52C48.5 133 45.5 130.5 45 127L40 56Z" fill="#F5EFE2" stroke="#D7CBB4" stroke-width="1.6" stroke-linejoin="round"/>
+  <!-- Front fold pocket shadow -->
+  <path d="M41 62H119" stroke="#DFD4BE" stroke-width="2"/>
+  <!-- Front strap -->
+  <path d="M56 57C56 26 104 26 104 57" stroke="#DFD4BE" stroke-width="6.5" stroke-linecap="round"/>
+  <path d="M56 57C56 26 104 26 104 57" stroke="#F8F3E8" stroke-width="3" stroke-linecap="round"/>
+  <!-- Botanical floral embroidery -->
+  <path d="M80 116V84" stroke="#2B7A57" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M80 106C71 105 66 99 66 94C73 94 79 98 80 106Z" fill="#3B8E68"/>
+  <path d="M80 100C89 99 94 93 94 88C87 88 81 92 80 100Z" fill="#2B7A57"/>
+  <!-- Main coral flower -->
+  <circle cx="80" cy="79" r="5" fill="#F2A31B"/>
+  <circle cx="80" cy="70" r="4.8" fill="#E56152"/>
+  <circle cx="89" cy="77" r="4.8" fill="#E56152"/>
+  <circle cx="85" cy="86" r="4.8" fill="#EC7A6D"/>
+  <circle cx="75" cy="86" r="4.8" fill="#EC7A6D"/>
+  <circle cx="71" cy="77" r="4.8" fill="#E56152"/>
+  <circle cx="80" cy="79" r="3.4" fill="#F5BA38"/>
+  <!-- Side blossoms -->
+  <circle cx="62" cy="86" r="3.6" fill="#E87D70"/>
+  <circle cx="62" cy="86" r="1.4" fill="#FFF3CF"/>
+  <circle cx="98" cy="84" r="3.6" fill="#E87D70"/>
+  <circle cx="98" cy="84" r="1.4" fill="#FFF3CF"/>
+</svg>

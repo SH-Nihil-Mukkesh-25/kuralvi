@@ -34,6 +34,7 @@ import 'package:kuralvi_mobile/features/member/m09_agree_payout_screen.dart';
 import 'package:kuralvi_mobile/features/member/m10_messages_screen.dart';
 import 'package:kuralvi_mobile/features/member/m11_records_screen.dart';
 import 'package:kuralvi_mobile/features/member/m12_me_screen.dart';
+import 'package:kuralvi_mobile/features/member/sakhi_mode_screen.dart';
 import 'package:kuralvi_mobile/features/shared/m05_voice_capture_modal.dart';
 import 'package:kuralvi_mobile/features/shared/offline_info_screen.dart';
 import 'package:kuralvi_mobile/features/shared/s01_language_screen.dart';
@@ -44,6 +45,7 @@ import 'package:kuralvi_mobile/features/shared/s05_model_download_screen.dart';
 import 'package:kuralvi_mobile/features/shared/s06_mic_test_screen.dart';
 import 'package:kuralvi_mobile/features/shared/s07_settings_screen.dart';
 import 'package:kuralvi_mobile/features/shared/s08_help_screen.dart';
+import 'package:kuralvi_mobile/features/shared/simulated_ivr_screen.dart';
 
 /// Normalizes incoming `kuralvi://` deep links to GoRouter paths.
 String normalizeKuralviDeepLink(Uri uri) {
@@ -120,8 +122,10 @@ GoRouter createKuralviRouter(WidgetRef ref, {String initialLocation = '/s01'}) {
       GoRoute(path: '/s06', builder: (_, __) => const S06MicTestScreen()),
       GoRoute(path: '/settings', builder: (_, __) => const S07SettingsScreen()),
       GoRoute(path: '/help', builder: (_, __) => const S08HelpScreen()),
+      GoRoute(path: '/ivr', builder: (_, __) => const SimulatedIvrScreen()),
       GoRoute(path: '/offline', builder: (_, __) => const OfflineInfoScreen()),
       GoRoute(path: '/m01', builder: (_, __) => const M01ProfilePickerScreen()),
+      GoRoute(path: '/sakhi', builder: (_, __) => const SakhiModeScreen()),
       GoRoute(path: '/l00', builder: (_, __) => const L00LeaderSetupScreen()),
       // Member fullscreen voice capture & standalone routes
       GoRoute(
@@ -153,7 +157,10 @@ GoRouter createKuralviRouter(WidgetRef ref, {String initialLocation = '/s01'}) {
       ),
       GoRoute(
         path: '/m/earnings',
-        builder: (_, __) => const M06MyEarningsScreen(),
+        builder: (_, state) => M06MyEarningsScreen(
+          speakOnOpen: state.uri.queryParameters['speak'] == '1',
+          explainOnOpen: state.uri.queryParameters['why'] == '1',
+        ),
       ),
       GoRoute(
         path: '/m/earnings/:lineId',

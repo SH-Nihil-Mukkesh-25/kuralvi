@@ -102,7 +102,8 @@ abstract final class MullaiDemoSeed {
         name: 'Lakshmi S',
         initials: 'LS',
         role: MemberRole.member,
-        skills: ['stitching'],
+        // Trained Digital Sakhi: can record work for others with consent.
+        skills: ['stitching', 'digital_sakhi'],
         phone: '+91 98422 10003',
         upiId: 'lakshmi.s@okaxis',
         avatarColorIndex: 2,

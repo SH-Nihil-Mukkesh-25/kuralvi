@@ -7,6 +7,7 @@ import 'package:kuralvi_mobile/app/bootstrap.dart';
 import 'package:kuralvi_mobile/app/providers.dart';
 import 'package:kuralvi_mobile/core/db/kuralvi_database.dart';
 import 'package:kuralvi_mobile/core/voice/tts/tts_engine.dart';
+import 'package:kuralvi_mobile/data/models/models.dart';
 import 'package:kuralvi_mobile/data/repositories/mock_kuralvi_repository.dart';
 import 'package:kuralvi_mobile/features/leader/l19_payments_screen.dart';
 import 'package:kuralvi_ui/kuralvi_ui.dart';
@@ -40,6 +41,7 @@ Widget _buildPaymentsApp({
   TtsDriver? ttsDriver,
   bool isOnline = true,
   double textScale = 1,
+  int? flagMultiplier,
 }) {
   final repository = repo ?? MockKuralviRepository(nowProvider: () => fixedNow);
   final database = db ?? KuralviDatabase(NativeDatabase.memory());
@@ -58,6 +60,8 @@ Widget _buildPaymentsApp({
       kuralviRepositoryProvider.overrideWithValue(repository),
       appDbProvider.overrideWithValue(database),
       onlineConnectivityProvider.overrideWith((ref) => isOnline),
+      if (flagMultiplier != null)
+        payoutFlagMultiplierProvider.overrideWithValue(flagMultiplier),
       if (ttsDriver != null)
         ttsEngineProvider.overrideWithValue(DeviceTtsEngine(driver: ttsDriver)),
     ],
@@ -75,6 +79,43 @@ void main() {
   final fixedNow = DateTime(2026, 12, 6, 10);
 
   group('L19PaymentsScreen', () {
+    testWidgets(
+      'bulk pay skips an unusually large payout and lists it to check first',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(360, 800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final repo = MockKuralviRepository(nowProvider: () => fixedNow);
+        // Selvi was paid 1,400 before; 60 more bags makes 4,200 due now.
+        await repo.addProgress('ORD-0108', 'mem_selvi', 60, 'test');
+
+        await tester.pumpWidget(
+          _buildPaymentsApp(fixedNow: fixedNow, repo: repo, flagMultiplier: 2),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('l19_flagged_box')), findsOneWidget);
+        expect(find.textContaining('Selvi P'), findsWidgets);
+        expect(find.text('Pay all usual, ₹8,750'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('l19_pay_all_due_btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('l19_pay_all_confirm')));
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pumpAndSettle();
+
+        final payments = await repo.getPayments(orderId: 'ORD-0108');
+        final selviDue = payments.where(
+          (p) => p.memberId == 'mem_selvi' && p.status == PaymentStatus.due,
+        );
+        expect(selviDue, hasLength(1), reason: 'flagged payout stays due');
+        final othersDue = payments.where(
+          (p) => p.memberId != 'mem_selvi' && p.status == PaymentStatus.due,
+        );
+        expect(othersDue, isEmpty);
+      },
+    );
+
     testWidgets(
       'renders This order summary, ORD-0108 picker, 5 member rows, and '
       'speaker summary',

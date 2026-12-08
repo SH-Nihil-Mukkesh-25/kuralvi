@@ -11,6 +11,7 @@ import 'package:kuralvi_mobile/core/db/kuralvi_database.dart';
 import 'package:kuralvi_mobile/core/repositories/role_scoped_repository.dart';
 import 'package:kuralvi_mobile/data/models/models.dart';
 import 'package:kuralvi_mobile/features/member/member_comfort.dart';
+import 'package:kuralvi_mobile/features/member/simple_ui.dart';
 import 'package:kuralvi_mobile/theme/kuralvi_theme.dart';
 import 'package:kuralvi_mobile/widgets/kuralvi_widgets.dart';
 
@@ -102,7 +103,17 @@ final class _EarningsViewData {
 /// M06 — Member "My money" spoke screen: big received card, more-when-finish
 /// line, speakable payment list with Paid / Coming pills, and receipt sheet.
 class M06MyEarningsScreen extends ConsumerStatefulWidget {
-  const M06MyEarningsScreen({super.key});
+  const M06MyEarningsScreen({
+    this.speakOnOpen = false,
+    this.explainOnOpen = false,
+    super.key,
+  });
+
+  /// Opened by the voice question "how much have I earned?": answer aloud.
+  final bool speakOnOpen;
+
+  /// Opened by "why is my money less?": open or speak the explanation.
+  final bool explainOnOpen;
 
   @override
   ConsumerState<M06MyEarningsScreen> createState() =>
@@ -111,6 +122,48 @@ class M06MyEarningsScreen extends ConsumerStatefulWidget {
 
 class _M06MyEarningsScreenState extends ConsumerState<M06MyEarningsScreen> {
   bool _calcExpanded = false;
+  bool _voiceAnswerDone = false;
+
+  /// Runs once, after real data loads, for screens opened by a voice question.
+  void _maybeAnswerVoiceQuestion(_EarningsViewData data, bool isTa) {
+    if (_voiceAnswerDone || !(widget.speakOnOpen || widget.explainOnOpen)) {
+      return;
+    }
+    _voiceAnswerDone = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (widget.explainOnOpen && data.dbEarningLineId != null) {
+        unawaited(context.push('/m/earnings/${data.dbEarningLineId}'));
+        return;
+      }
+      if (widget.explainOnOpen) {
+        setState(() => _calcExpanded = true);
+        unawaited(speakUiSummary(ref, _whySpeech(data, isTa: isTa)));
+        return;
+      }
+      unawaited(speakUiSummary(ref, _buildSpokenSummary(data, isTa: isTa)));
+    });
+  }
+
+  /// Line-by-line reason in plain words. Explains the stored figures only;
+  /// it never computes a new amount.
+  static String _whySpeech(_EarningsViewData data, {required bool isTa}) {
+    if (data.calculations.isEmpty) {
+      return isTa
+          ? 'இன்னும் கணக்கு இல்லை. தலைவியிடம் கேளுங்கள்.'
+          : 'There is no calculation yet. Please ask your leader.';
+    }
+    return data.calculations.map((l) => _whyLine(l, isTa: isTa)).join(' ');
+  }
+
+  static String _whyLine(_CalculationLine l, {required bool isTa}) {
+    final rate = spokenRupees(l.ratePerUnit, isTa: isTa);
+    final total = spokenRupees(l.amount, isTa: isTa);
+    return isTa
+        ? '${l.shortProduct}: ${l.units} செய்தீர்கள், ஒன்றுக்கு $rate, '
+              'மொத்தம் $total.'
+        : '${l.shortProduct}: you made ${l.units}, at $rate each, so $total.';
+  }
 
   Future<_EarningsViewData> _load() async {
     final profile = ref.read(activeProfileProvider);
@@ -436,6 +489,7 @@ class _M06MyEarningsScreenState extends ConsumerState<M06MyEarningsScreen> {
 
         final current = data.currentOrder;
         final spokenSummary = _buildSpokenSummary(data, isTa: isTa);
+        if (snapshot.hasData) _maybeAnswerVoiceQuestion(data, isTa);
 
         final isNewMemberEmpty =
             data.totalEarnings == 0 && data.history.isEmpty && current == null;
@@ -534,16 +588,22 @@ class _M06MyEarningsScreenState extends ConsumerState<M06MyEarningsScreen> {
                                           style: memberBody16,
                                         ),
                                       ),
-                                      Text(
-                                        '₹${line.ratePerUnit} × '
-                                        '${line.units} = '
-                                        '₹${formatInr(line.amount)}',
-                                        style: memberBody16.copyWith(
-                                          fontWeight: FontWeight.w600,
-                                          color: KuralviColors.primaryDark,
-                                          fontFeatures: const [
-                                            FontFeature.tabularFigures(),
-                                          ],
+                                      const SizedBox(width: KuralviSpacing.s8),
+                                      // Flexible so the sum wraps instead of
+                                      // overflowing on 360dp phones.
+                                      Flexible(
+                                        child: Text(
+                                          '₹${line.ratePerUnit} × '
+                                          '${line.units} = '
+                                          '₹${formatInr(line.amount)}',
+                                          textAlign: TextAlign.end,
+                                          style: memberBody16.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                            color: KuralviColors.primaryDark,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -677,6 +737,10 @@ class _MoneyHeroCard extends StatelessWidget {
               ),
             ],
           ),
+          if (received > 0) ...[
+            const SizedBox(height: KuralviSpacing.s12),
+            RupeeNotesView(rupees: received),
+          ],
           if (moreWhenFinish > 0) ...[
             const SizedBox(height: KuralviSpacing.s8),
             Text(

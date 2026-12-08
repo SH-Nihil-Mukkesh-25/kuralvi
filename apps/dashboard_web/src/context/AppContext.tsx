@@ -27,7 +27,7 @@ export interface W09ChatMessage {
 }
 
 const SESSION_STORAGE_KEY = 'kuralvi_web_session';
-const DEMO_MODE_KEY = 'kuralvi_web_demo_mode';
+const LOCAL_MODE_KEY = 'kuralvi_web_local_mode';
 
 function loadInitialSession(): WebAuthSession | null {
   try {
@@ -49,9 +49,9 @@ function loadInitialSession(): WebAuthSession | null {
   }
 }
 
-function loadInitialDemoMode(): boolean {
+function loadInitialLocalMode(): boolean {
   try {
-    return window.sessionStorage.getItem(DEMO_MODE_KEY) === 'true';
+    return window.sessionStorage.getItem(LOCAL_MODE_KEY) === 'true';
   } catch {
     return false;
   }
@@ -60,9 +60,9 @@ function loadInitialDemoMode(): boolean {
 export interface AppContextValue {
   session: WebAuthSession | null;
   setSession: (next: WebAuthSession | null) => void;
-  isDemoMode: boolean;
-  enterDemoMode: () => void;
-  resetDemoData: () => void;
+  isLocalMode: boolean;
+  enterLocalMode: () => void;
+  resetLocalData: () => void;
   locale: Locale;
   setLocale: (loc: Locale) => void;
   isOnline: boolean;
@@ -103,7 +103,7 @@ export function AppProvider({
   const [session, setSessionState] = useState<WebAuthSession | null>(() =>
     initialSession !== undefined ? initialSession : loadInitialSession(),
   );
-  const [isDemoMode, setIsDemoMode] = useState<boolean>(() => loadInitialDemoMode());
+  const [isLocalMode, setIsLocalMode] = useState<boolean>(() => loadInitialLocalMode());
   const [locale, setLocale] = useState<Locale>(initialLocale);
   const [isOnline, setIsOnline] = useState<boolean>(initialOnline);
   const [chatMessages, setChatMessages] = useState<W09ChatMessage[]>([]);
@@ -116,9 +116,9 @@ export function AppProvider({
     sessionRef.current = next;
     setSessionState(next);
     if (!next) {
-      setIsDemoMode(false);
+      setIsLocalMode(false);
       try {
-        window.sessionStorage.removeItem(DEMO_MODE_KEY);
+        window.sessionStorage.removeItem(LOCAL_MODE_KEY);
       } catch {
         // Ignore storage errors
       }
@@ -134,42 +134,42 @@ export function AppProvider({
     }
   }, []);
 
-  const enterDemoMode = useCallback(() => {
-    setIsDemoMode(true);
+  const enterLocalMode = useCallback(() => {
+    setIsLocalMode(true);
     try {
-      window.sessionStorage.setItem(DEMO_MODE_KEY, 'true');
+      window.sessionStorage.setItem(LOCAL_MODE_KEY, 'true');
     } catch {
       // Ignore
     }
-    const demoSession: WebAuthSession = {
-      accessToken: 'demo_leader_jwt',
+    const localSession: WebAuthSession = {
+      accessToken: 'local_leader_jwt',
       profileId: 'mem_kavitha',
       groupId: 'grp_mullai',
       role: 'leader',
       displayName: 'Kavitha',
     };
-    sessionRef.current = demoSession;
-    setSessionState(demoSession);
+    sessionRef.current = localSession;
+    setSessionState(localSession);
     try {
-      window.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(demoSession));
+      window.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(localSession));
     } catch {
       // Ignore
     }
   }, []);
 
-  const resetDemoData = useCallback(() => {
+  const resetLocalData = useCallback(() => {
     resetLocalDemoState();
     void queryClient.invalidateQueries();
   }, [queryClient]);
 
   const api = useMemo<DashboardApiClient>(() => {
     if (apiClient) return apiClient;
-    if (isDemoMode) return new LocalDemoApiClient();
+    if (isLocalMode) return new LocalDemoApiClient();
     return new HttpDashboardApiClient({
       baseUrl: apiBaseUrl,
       getAccessToken: () => sessionRef.current?.accessToken ?? null,
     });
-  }, [apiClient, isDemoMode, apiBaseUrl]);
+  }, [apiClient, isLocalMode, apiBaseUrl]);
 
   const addChatMessage = useCallback((msg: W09ChatMessage) => {
     setChatMessages((prev) => [...prev, msg]);
@@ -190,9 +190,9 @@ export function AppProvider({
     () => ({
       session,
       setSession,
-      isDemoMode,
-      enterDemoMode,
-      resetDemoData,
+      isLocalMode,
+      enterLocalMode,
+      resetLocalData,
       locale,
       setLocale,
       isOnline,
@@ -210,9 +210,9 @@ export function AppProvider({
     [
       session,
       setSession,
-      isDemoMode,
-      enterDemoMode,
-      resetDemoData,
+      isLocalMode,
+      enterLocalMode,
+      resetLocalData,
       locale,
       isOnline,
       apiBaseUrl,

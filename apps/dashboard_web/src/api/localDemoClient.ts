@@ -822,7 +822,7 @@ export class LocalDemoApiClient implements DashboardApiClient {
       status: 'sent',
       phone_e164: phoneE164,
       mode: 'Simulated',
-      disclaimer: 'Simulated OTP — Local Interactive Leader Demo',
+      disclaimer: 'Simulated verification — SMS not sent',
       demo_otp: '123456',
       expires_in_seconds: 300,
     };
@@ -834,15 +834,15 @@ export class LocalDemoApiClient implements DashboardApiClient {
     deviceId: string;
   }): Promise<AuthTokensResultDto> {
     return {
-      access_token: 'demo_leader_jwt',
-      refresh_token: 'demo_leader_refresh',
+      access_token: 'local_leader_jwt',
+      refresh_token: 'local_leader_refresh',
       token_type: 'Bearer',
       expires_in_seconds: 1800,
       profile_id: 'mem_kavitha',
       group_id: 'grp_mullai',
       role: 'leader',
       device_id: params.deviceId,
-      mode: 'Demo',
+      mode: 'Local',
     };
   }
 
@@ -1230,7 +1230,7 @@ export class LocalDemoApiClient implements DashboardApiClient {
     const state = this.read();
     return {
       items: state.ledgers.map((l) => l.item),
-      disclaimer: 'Simulated UPI — Demo mode (no real money moved).',
+      disclaimer: 'Simulated UPI — Sandbox mode (no real money moved).',
     };
   }
 

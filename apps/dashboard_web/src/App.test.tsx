@@ -7,8 +7,9 @@ import demoWorld from '../../../shared/fixtures/demo_world.json';
 import { AppRoutes } from './App';
 import { createAppQueryClient } from './api/queryClient';
 import type { DashboardApiClient } from './api/client';
-import type {
-  AiAnnouncementDraftDto,
+import {
+  ApiError,
+  type AiAnnouncementDraftDto,
   AiChatResultDto,
   AuthTokensResultDto,
   CreateInventoryInput,
@@ -633,15 +634,21 @@ describe('Kuralvi Leader Web Dashboard', () => {
       pollingIntervalMs: 120,
     });
 
-    // Leader OTP Login
-    expect(screen.getByTestId('w01-simulated-otp-banner')).toBeInTheDocument();
-    await user.click(screen.getByTestId('w01-request-otp-btn'));
+    // Leader Username & Password Login with faded placeholder credentials & no Demo labels
+    expect(screen.queryByText(/demo/i)).not.toBeInTheDocument();
+    const userField = screen.getByTestId('w01-username-field');
+    const passField = screen.getByTestId('w01-password-field');
+    expect(userField).toHaveAttribute('placeholder', 'kavitha@mullai.shg');
+    expect(passField).toHaveAttribute('placeholder', 'kuralvi@123');
+    await user.type(userField, 'kavitha@mullai.shg');
+    await user.type(passField, 'kuralvi@123');
     await user.click(screen.getByTestId('w01-verify-btn'));
 
     // Home KPIs, 15-member seed parity (68%, Jaya), and auto-polling
     await waitFor(() => {
       expect(screen.getByText('68%')).toBeInTheDocument();
     });
+    expect(screen.queryByText(/demo/i)).not.toBeInTheDocument();
     expect(screen.getAllByText('Jaya').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('15 assignments')).toBeInTheDocument();
     await waitFor(
@@ -780,18 +787,29 @@ describe('Kuralvi Leader Web Dashboard', () => {
     await waitFor(() => {
       expect(screen.getByTestId('w01-verify-btn')).toBeInTheDocument();
     });
-    expect(screen.queryByTestId('w01-preset-operator')).not.toBeInTheDocument();
+    expect(screen.queryByText(/demo/i)).not.toBeInTheDocument();
 
-    // Non-leader OTP login is rejected
-    await user.clear(screen.getByTestId('w01-phone-field'));
-    await user.type(screen.getByTestId('w01-phone-field'), '+919000001014');
+    // Non-leader username is rejected
+    await user.type(screen.getByTestId('w01-username-field'), 'selvi@mullai.shg');
+    await user.type(screen.getByTestId('w01-password-field'), 'kuralvi@123');
     await user.click(screen.getByTestId('w01-verify-btn'));
     await waitFor(() => {
       expect(screen.getByText(/Group Leader only/i)).toBeInTheDocument();
     });
 
+    // Wrong password is rejected
+    await user.clear(screen.getByTestId('w01-username-field'));
+    await user.clear(screen.getByTestId('w01-password-field'));
+    await user.type(screen.getByTestId('w01-username-field'), 'kavitha@mullai.shg');
+    await user.type(screen.getByTestId('w01-password-field'), 'wrongpass');
+    await user.click(screen.getByTestId('w01-verify-btn'));
+    await waitFor(() => {
+      expect(screen.getByText(/Invalid username or password/i)).toBeInTheDocument();
+    });
+
     // Sign in as Group Leader
-    await user.click(screen.getByTestId('w01-preset-leader'));
+    await user.clear(screen.getByTestId('w01-password-field'));
+    await user.type(screen.getByTestId('w01-password-field'), 'kuralvi@123');
     await user.click(screen.getByTestId('w01-verify-btn'));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /Vanakkam/ })).toBeInTheDocument();
@@ -811,14 +829,28 @@ describe('Kuralvi Leader Web Dashboard', () => {
     expect(screen.getByTestId('w09-input-field')).toBeDisabled();
   });
 
-  it('Interactive Local Leader Demo launches directly from login', async () => {
+  it('Automatically signs into local workspace when backend is offline', async () => {
     const user = userEvent.setup();
-    renderTestApp({ initialRoute: '/login' });
+    const offlineApi = new FakeDashboardApiClient(2, 'Jaya');
+    offlineApi.verifyOtp = async () => {
+      throw new ApiError({
+        code: 'NETWORK_ERROR',
+        message: 'Network request failed',
+        messageTa: 'Network error',
+        statusCode: 0,
+        retryable: true,
+      });
+    };
 
-    await user.click(screen.getByTestId('w01-demo-btn'));
+    renderTestApp({ apiClient: offlineApi, initialRoute: '/login' });
+
+    await user.type(screen.getByTestId('w01-username-field'), 'kavitha@mullai.shg');
+    await user.type(screen.getByTestId('w01-password-field'), 'kuralvi@123');
+    await user.click(screen.getByTestId('w01-verify-btn'));
+
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /Vanakkam, Kavitha!/i })).toBeInTheDocument();
     });
-    expect(screen.getByTestId('web-demo-badge')).toBeInTheDocument();
+    expect(screen.queryByText(/demo/i)).not.toBeInTheDocument();
   });
 });

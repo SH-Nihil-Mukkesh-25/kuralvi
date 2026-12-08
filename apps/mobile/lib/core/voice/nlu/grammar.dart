@@ -4,6 +4,9 @@ enum VoiceIntent {
   createOrder,
   reportProgress,
   askEarnings,
+
+  /// "Why is my money less?" style questions about a ledger line.
+  askWhy,
   askStatus,
   confirm,
   deny,
@@ -85,6 +88,17 @@ final class RulesNluGrammar {
         confidence: 0.92,
         slots: <String, Object?>{if (claimed != null) 'claimed_units': claimed},
       );
+    }
+
+    if (_matchesAny(lower, const [
+      'why',
+      'ஏன்',
+      'yen ',
+      'enna kaaranam',
+      'காரணம்',
+      'kammi',
+    ])) {
+      return const NluResult(intent: VoiceIntent.askWhy, confidence: 0.9);
     }
 
     final editMatch = _tryParseEdit(text, lower);

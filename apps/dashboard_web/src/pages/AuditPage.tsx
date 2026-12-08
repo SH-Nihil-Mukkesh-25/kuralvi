@@ -114,7 +114,7 @@ export function AuditPage() {
           </select>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="k-table-wrap">
           <table className="k-table">
             <thead>
               <tr>

@@ -9,7 +9,9 @@ import 'package:kuralvi_domain/kuralvi_domain.dart' show Ok, OrderStatus, Role;
 import 'package:kuralvi_mobile/app/providers.dart';
 import 'package:kuralvi_mobile/core/repositories/role_scoped_repository.dart';
 import 'package:kuralvi_mobile/data/models/models.dart';
+import 'package:kuralvi_mobile/features/member/member_assist.dart';
 import 'package:kuralvi_mobile/features/member/member_comfort.dart';
+import 'package:kuralvi_mobile/features/member/simple_ui.dart';
 import 'package:kuralvi_mobile/theme/kuralvi_theme.dart';
 import 'package:kuralvi_mobile/widgets/kuralvi_widgets.dart';
 
@@ -319,7 +321,6 @@ class _M03HomeScreenState extends ConsumerState<M03HomeScreen> {
           isTa: isTa,
         );
         final scale = MediaQuery.textScalerOf(context).scale(1);
-        final bottomInset = MediaQuery.paddingOf(context).bottom;
 
         final workSubtitle = _workSubtitle(assignments, isTa: isTa);
         final workSpoken = assignments.isEmpty
@@ -342,9 +343,7 @@ class _M03HomeScreenState extends ConsumerState<M03HomeScreen> {
             ? (isTa ? '($unread புதியவை)' : '($unread new)')
             : (isTa ? 'புதியவை இல்லை' : 'No new');
         final messagesSpoken = unread > 0
-            ? (isTa
-                  ? 'செய்திகள், $unread புதியவை.'
-                  : 'Messages, $unread new.')
+            ? (isTa ? 'செய்திகள், $unread புதியவை.' : 'Messages, $unread new.')
             : (isTa
                   ? 'செய்திகள், புதியவை இல்லை.'
                   : 'Messages, no new messages.');
@@ -356,6 +355,30 @@ class _M03HomeScreenState extends ConsumerState<M03HomeScreen> {
           iconColor: memberMintAccent,
           title: isTa ? 'என் வேலை' : 'My Work',
           subtitle: workSubtitle,
+          extra: assignments.isEmpty
+              ? null
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    BagProgressView(
+                      done: assignments.first.completedUnits,
+                      total: assignments.first.assignedUnits,
+                      maxIcons: 12,
+                      iconSize: 18,
+                      isTa: isTa,
+                    ),
+                    const SizedBox(height: 6),
+                    WorkLightBadge(
+                      light: workLightFor(
+                        assigned: assignments.first.assignedUnits,
+                        completed: assignments.first.completedUnits,
+                        daysLeft: assignments.first.daysLeft,
+                        isBehind: assignments.first.isBehind,
+                      ),
+                      isTa: isTa,
+                    ),
+                  ],
+                ),
           spoken: workSpoken,
           onTap: () => unawaited(context.push('/m/work')),
           onSpeak: (t) => unawaited(speakUiSummary(ref, t)),
@@ -366,7 +389,7 @@ class _M03HomeScreenState extends ConsumerState<M03HomeScreen> {
           backgroundColor: memberBlushBg,
           icon: Icons.mic_none_rounded,
           iconColor: memberBlushAccent,
-          title: isTa ? 'வேலை சொல்' : 'Report Progress',
+          title: isTa ? 'வேலை சொல்' : 'Say my work',
           spoken: reportSpoken,
           onTap: () => unawaited(
             context.push(
@@ -386,28 +409,27 @@ class _M03HomeScreenState extends ConsumerState<M03HomeScreen> {
           title: isTa ? 'என் வருமானம்' : 'My Earnings',
           subtitle: '₹${formatInr(earned)}',
           subtitleBold: true,
+          extra: RupeeNotesView(rupees: earned, noteWidth: 44),
           spoken: earningsSpoken,
           onTap: () => unawaited(context.push('/m/earnings')),
           onSpeak: (t) => unawaited(speakUiSummary(ref, t)),
         );
 
-        final messagesTile = _PastelHomeTile(
+        final messagesTile = _MessagesRow(
           key: const Key('m03_row_messages'),
-          backgroundColor: memberLavenderBg,
-          icon: Icons.chat_bubble_outline_rounded,
-          iconColor: memberLavenderAccent,
           title: isTa ? 'செய்திகள்' : 'Messages',
           subtitle: messagesSubtitle,
           showUnreadDot: unread > 0,
           spoken: messagesSpoken,
           onTap: () => unawaited(context.push('/m/messages')),
-          onSpeak: (t) => unawaited(speakUiSummary(ref, t)),
         );
 
         return Scaffold(
           backgroundColor: KuralviColors.primary,
+          bottomNavigationBar: const MemberActionBar(),
           body: Column(
             children: [
+              const AssistedBanner(),
               _HomeHeader(
                 avatarName: profile.name,
                 isTa: isTa,
@@ -475,8 +497,9 @@ class _M03HomeScreenState extends ConsumerState<M03HomeScreen> {
                                                         fontSize: 24,
                                                         fontWeight:
                                                             FontWeight.w800,
-                                                        height:
-                                                            isTa ? 1.4 : 1.2,
+                                                        height: isTa
+                                                            ? 1.4
+                                                            : 1.2,
                                                         color: KuralviColors
                                                             .textPrimary,
                                                       ),
@@ -522,39 +545,27 @@ class _M03HomeScreenState extends ConsumerState<M03HomeScreen> {
                                             leading: false,
                                           )
                                         else ...[
-                                          if (scale < 1.6) ...[
+                                          workTile,
+                                          const SizedBox(height: 16),
+                                          if (scale < 1.6)
                                             IntrinsicHeight(
                                               child: Row(
                                                 crossAxisAlignment:
                                                     CrossAxisAlignment.stretch,
                                                 children: [
-                                                  Expanded(child: workTile),
-                                                  const SizedBox(width: 16),
                                                   Expanded(child: reportTile),
-                                                ],
-                                              ),
-                                            ),
-                                            const SizedBox(height: 16),
-                                            IntrinsicHeight(
-                                              child: Row(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.stretch,
-                                                children: [
-                                                  Expanded(child: earningsTile),
                                                   const SizedBox(width: 16),
-                                                  Expanded(child: messagesTile),
+                                                  Expanded(child: earningsTile),
                                                 ],
                                               ),
-                                            ),
-                                          ] else ...[
-                                            workTile,
-                                            const SizedBox(height: 16),
+                                            )
+                                          else ...[
                                             reportTile,
                                             const SizedBox(height: 16),
                                             earningsTile,
-                                            const SizedBox(height: 16),
-                                            messagesTile,
                                           ],
+                                          const SizedBox(height: 12),
+                                          messagesTile,
                                           if (assignments.isEmpty) ...[
                                             const SizedBox(height: 12),
                                             Container(
@@ -600,8 +611,7 @@ class _M03HomeScreenState extends ConsumerState<M03HomeScreen> {
                                         ],
                                         const SizedBox(height: 16),
                                         Wrap(
-                                          alignment:
-                                              WrapAlignment.spaceBetween,
+                                          alignment: WrapAlignment.spaceBetween,
                                           crossAxisAlignment:
                                               WrapCrossAlignment.center,
                                           spacing: 8,
@@ -653,9 +663,7 @@ class _M03HomeScreenState extends ConsumerState<M03HomeScreen> {
                                       ],
                                     ),
                                   ),
-                                  _MemberHomeFooterArt(
-                                    bottomInset: bottomInset,
-                                  ),
+                                  const SizedBox(height: 8),
                                 ],
                               ),
                             ),
@@ -892,7 +900,7 @@ class _PastelHomeTile extends StatelessWidget {
     required this.onSpeak,
     this.subtitle,
     this.subtitleBold = false,
-    this.showUnreadDot = false,
+    this.extra,
     super.key,
   });
 
@@ -902,7 +910,7 @@ class _PastelHomeTile extends StatelessWidget {
   final String title;
   final String? subtitle;
   final bool subtitleBold;
-  final bool showUnreadDot;
+  final Widget? extra;
   final String spoken;
   final VoidCallback onTap;
   final ValueChanged<String> onSpeak;
@@ -921,7 +929,7 @@ class _PastelHomeTile extends StatelessWidget {
           onTap: onTap,
           onLongPress: () => onSpeak(spoken),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 136),
+            constraints: const BoxConstraints(minHeight: 120),
             child: Stack(
               children: [
                 Center(
@@ -934,8 +942,12 @@ class _PastelHomeTile extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(icon, size: 42, color: iconColor),
-                        const SizedBox(height: 10),
+                        Icon(
+                          icon,
+                          size: extra == null ? 42 : 30,
+                          color: iconColor,
+                        ),
+                        SizedBox(height: extra == null ? 10 : 4),
                         Text(
                           title,
                           textAlign: TextAlign.center,
@@ -963,26 +975,81 @@ class _PastelHomeTile extends StatelessWidget {
                                   ),
                           ),
                         ],
+                        if (extra != null) ...[
+                          const SizedBox(height: 6),
+                          extra!,
+                        ],
                       ],
                     ),
                   ),
                 ),
-                if (showUnreadDot)
-                  Positioned(
-                    top: 12,
-                    right: 12,
-                    child: ExcludeSemantics(
-                      child: Container(
-                        width: 16,
-                        height: 16,
-                        decoration: const BoxDecoration(
-                          color: memberUnreadDot,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact messages row under the three big tiles.
+class _MessagesRow extends StatelessWidget {
+  const _MessagesRow({
+    required this.title,
+    required this.subtitle,
+    required this.showUnreadDot,
+    required this.spoken,
+    required this.onTap,
+    super.key,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool showUnreadDot;
+  final String spoken;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: spoken,
+      excludeSemantics: true,
+      child: Material(
+        color: memberLavenderBg,
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 56),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.chat_bubble_outline_rounded,
+                    color: memberLavenderAccent,
+                    size: 26,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      '$title $subtitle',
+                      style: memberBody16.copyWith(fontWeight: FontWeight.w700),
                     ),
                   ),
-              ],
+                  if (showUnreadDot)
+                    Container(
+                      width: 14,
+                      height: 14,
+                      decoration: const BoxDecoration(
+                        color: memberUnreadDot,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -1081,28 +1148,6 @@ class _StatusLine extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _MemberHomeFooterArt extends StatelessWidget {
-  const _MemberHomeFooterArt({required this.bottomInset});
-
-  final double bottomInset;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 104 + bottomInset,
-      width: double.infinity,
-      child: Image.asset(
-        'assets/images/member_home_footer.png',
-        fit: BoxFit.cover,
-        alignment: Alignment.bottomLeft,
-        excludeFromSemantics: true,
-        errorBuilder: (_, _, _) =>
-            const CustomPaint(painter: MemberHillsFallback()),
-      ),
     );
   }
 }

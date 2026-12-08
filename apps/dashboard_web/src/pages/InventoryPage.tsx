@@ -164,7 +164,7 @@ export function InventoryPage() {
         }
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
         <KpiTile tone="mint" label="Total Materials" value={String(kpi.totalSkus)} icon={<Package className="h-6 w-6" aria-hidden="true" />} />
         <KpiTile
           tone={kpi.lowStock > 0 ? 'blush' : 'sage'}
@@ -212,16 +212,16 @@ export function InventoryPage() {
             <div className="k-skeleton h-40" />
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="k-table-wrap">
             <table className="k-table">
               <thead>
                 <tr>
                   <th>Material</th>
-                  <th>Category</th>
+                  <th className="hidden xl:table-cell">Category</th>
                   <th>Stock</th>
-                  <th>Reorder At</th>
+                  <th className="hidden xl:table-cell">Reorder At</th>
                   <th>Unit Cost</th>
-                  <th>Supplier</th>
+                  <th className="hidden xl:table-cell">Supplier</th>
                   <th>Status</th>
                   <th>Actions</th>
                 </tr>
@@ -231,21 +231,26 @@ export function InventoryPage() {
                   const low = item.quantity <= item.reorder_level;
                   return (
                     <tr key={item.id}>
-                      <td>
-                        <div className="font-semibold">{isTa ? item.name_ta : item.name}</div>
-                        <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                      <td className="k-td-fluid">
+                        <div className="truncate font-semibold">{isTa ? item.name_ta : item.name}</div>
+                        <div className="truncate text-xs" style={{ color: 'var(--text-secondary)' }}>
                           {isTa ? item.name : item.name_ta}
                         </div>
                       </td>
-                      <td>{item.category}</td>
-                      <td className="font-display font-bold">
-                        {item.quantity} {item.unit}
+                      <td className="hidden xl:table-cell">{item.category}</td>
+                      <td className="whitespace-nowrap">
+                        <div className="font-display font-bold">
+                          {item.quantity} {item.unit}
+                        </div>
+                        <div className="text-xs xl:hidden" style={{ color: 'var(--text-secondary)' }}>
+                          Reorder at {item.reorder_level}
+                        </div>
                       </td>
-                      <td>
+                      <td className="hidden whitespace-nowrap xl:table-cell">
                         {item.reorder_level} {item.unit}
                       </td>
                       <td>{formatPaiseInr(item.unit_cost_paise)}</td>
-                      <td className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                      <td className="hidden text-xs xl:table-cell" style={{ color: 'var(--text-secondary)' }}>
                         {item.supplier}
                       </td>
                       <td>

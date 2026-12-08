@@ -19,7 +19,6 @@ import {
   CheckCircle2,
   ChevronRight,
   CreditCard,
-  Home,
   MessageSquare,
   Package,
   PackagePlus,
@@ -49,13 +48,22 @@ import {
 import type { DashboardOrderSummaryDto, DashboardProgressRowDto } from '../api/types';
 import type { ShellOutletContext } from '../components/DashboardShell';
 import { KpiTile } from '../components/KpiTile';
+import { MemberAvatar } from '../components/MemberAvatar';
 import { Modal } from '../components/Modal';
 import { PageHeader } from '../components/PageHeader';
+import { ProductThumbnail } from '../components/ProductThumbnail';
 import { StatusChip } from '../components/StatusChip';
 import { useApp } from '../context/AppContext';
 import { formatPaiseInr, formatTimeHms } from '../domain/money';
 import { daysLeftLabel, formatDeadline, orderStatusKind, paiseToRupees } from '../domain/orderView';
 import { getTranslations } from '../i18n/translations';
+
+/** Optional per-column class (e.g. hide a low-priority column on narrow screens). */
+const columnClass = (meta: unknown): string | undefined => (meta as { className?: string } | undefined)?.className;
+
+
+/** Rows shown before "Show all" so the card grows with the page instead of scrolling inside itself. */
+const PRODUCTION_PREVIEW_ROWS = 6;
 
 const columnHelper = createColumnHelper<DashboardProgressRowDto>();
 const TREND_MONTHS = 6;
@@ -122,6 +130,28 @@ function CardHead({
   );
 }
 
+function activityVisual(action: string, actorKind: string): {
+  dot: string;
+  bg: string;
+  fg: string;
+  icon: 'bot' | 'plus' | 'users' | 'wallet' | 'check';
+} {
+  const a = action.toLowerCase();
+  if (actorKind === 'agent') {
+    return { dot: '#2458B8', bg: '#E5EEFD', fg: '#2458B8', icon: 'bot' };
+  }
+  if (a.includes('create') || a.includes('new_order')) {
+    return { dot: '#F2A31B', bg: '#FFF3DC', fg: '#945700', icon: 'plus' };
+  }
+  if (a.includes('allocat') || a.includes('reassign')) {
+    return { dot: '#EC5D4C', bg: '#FDE8E5', fg: '#C94335', icon: 'users' };
+  }
+  if (a.includes('pay') || a.includes('release') || a.includes('ledger')) {
+    return { dot: '#D97706', bg: '#FEF3C7', fg: '#92400E', icon: 'wallet' };
+  }
+  return { dot: '#156E44', bg: '#DCF4E7', fg: '#156E44', icon: 'check' };
+}
+
 export function DashboardPage() {
   const { api, session, locale, isOnline, pollingIntervalMs } = useApp();
   const { openAi } = useOutletContext<ShellOutletContext>();
@@ -156,7 +186,60 @@ export function DashboardPage() {
     enabled: Boolean(session),
   });
 
+  const { data: members = [] } = useQuery({
+    queryKey: ['dashboard-members'],
+    queryFn: () => api.getMembers(),
+    enabled: Boolean(session),
+  });
+
+  const awaitingPayout = useMemo(
+    () => (ledgers?.items ?? []).filter((l) => l.payout_batch?.status !== 'done').slice(0, 4),
+    [ledgers],
+  );
+
+  const primaryLedger = awaitingPayout[0] ?? ledgers?.items[0] ?? null;
+
+  const { data: primaryOrderLedger } = useQuery({
+    queryKey: ['order-ledger', primaryLedger?.order_id],
+    queryFn: async () => {
+      try {
+        return await api.getOrderLedger(primaryLedger!.order_id);
+      } catch {
+        return null;
+      }
+    },
+    enabled: Boolean(session && primaryLedger),
+  });
+
+  const memberById = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
+  const orderById = useMemo(() => new Map(orders.map((o) => [o.id, o])), [orders]);
+
+  const unpaidMemberRows = useMemo(() => {
+    if (!primaryLedger || !primaryOrderLedger) return [];
+    const paidIds = new Set(
+      (primaryLedger.payout_batch?.txns ?? [])
+        .filter((tx) => tx.status === 'done')
+        .map((tx) => tx.member_id),
+    );
+    const ord = orderById.get(primaryLedger.order_id);
+    const contextLabel = ord?.buyer_name ?? primaryLedger.product_name;
+    return primaryOrderLedger.lines
+      .filter((l) => l.member_id && !paidIds.has(l.member_id))
+      .slice(0, 4)
+      .map((l) => {
+        const m = memberById.get(l.member_id!);
+        return {
+          ledgerId: primaryLedger.ledger_id,
+          memberId: l.member_id!,
+          name: m ? (isTa ? m.display_name_ta : m.display_name) : l.member_id!,
+          amountPaise: l.amount_paise,
+          orderLabel: contextLabel,
+        };
+      });
+  }, [primaryLedger, primaryOrderLedger, memberById, orderById, isTa]);
+
   const rows = useMemo(() => data?.production_progress ?? [], [data]);
+  const [showAllRows, setShowAllRows] = useState(false);
   const trend = useMemo(() => buildTrend(orders), [orders]);
   const hasTrend = trend.some((p) => p.units > 0 || p.revenue > 0);
 
@@ -169,22 +252,17 @@ export function DashboardPage() {
     [orders],
   );
 
-  const awaitingPayout = useMemo(
-    () => (ledgers?.items ?? []).filter((l) => l.payout_batch?.status !== 'done').slice(0, 4),
-    [ledgers],
-  );
-
   const totals = useMemo(() => {
     const assigned = rows.reduce((sum, r) => sum + r.assigned_units, 0);
     const done = rows.reduce((sum, r) => sum + r.completed_units, 0);
-    const members = new Set(rows.map((r) => r.member_id)).size;
+    const membersCount = new Set(rows.map((r) => r.member_id)).size;
     const behind = rows.filter((r) => r.risk !== 'on_track').length;
     const slowest = rows.reduce<number | null>(
       (max, r) => (r.eta_days !== null && (max === null || r.eta_days > max) ? r.eta_days : max),
       null,
     );
     const pct = assigned > 0 ? Math.min(100, Math.round((done * 100) / assigned)) : 0;
-    return { assigned, done, members, behind, slowest, pct };
+    return { assigned, done, members: membersCount, behind, slowest, pct };
   }, [rows]);
 
   async function handleLogProgress(e: FormEvent) {
@@ -228,12 +306,15 @@ export function DashboardPage() {
         cell: (info) => {
           const r = info.row.original;
           return (
-            <div>
-              <div className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-                {isTa ? r.display_name_ta : r.display_name}
-              </div>
-              <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                {r.product_name}
+            <div className="flex items-center gap-2.5">
+              <MemberAvatar id={r.member_id} name={r.display_name} />
+              <div>
+                <div className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+                  {isTa ? r.display_name_ta : r.display_name}
+                </div>
+                <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                  {r.product_name}
+                </div>
               </div>
             </div>
           );
@@ -245,7 +326,7 @@ export function DashboardPage() {
           const r = info.row.original;
           const pct = r.assigned_units > 0 ? Math.min(100, Math.round((r.completed_units * 100) / r.assigned_units)) : 0;
           return (
-            <div className="flex min-w-[140px] items-center gap-3">
+            <div className="flex min-w-[150px] items-center gap-3">
               <span className="font-display w-16 text-sm font-bold">
                 {r.completed_units} / {r.assigned_units}
               </span>
@@ -259,6 +340,7 @@ export function DashboardPage() {
       columnHelper.accessor((r) => r.eta_days ?? 999, {
         id: 'eta',
         header: 'Forecast ETA',
+        meta: { className: 'hidden xl:table-cell' },
         cell: (info) => {
           const r = info.row.original;
           return <span>{r.eta_days === null ? '—' : `${r.eta_days}d (due ${r.days_remaining}d)`}</span>;
@@ -303,7 +385,7 @@ export function DashboardPage() {
     return (
       <div className="k-page" aria-busy="true" aria-label="Loading dashboard summary">
         <div className="k-skeleton h-12 w-72" />
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className="k-skeleton h-28" />
           ))}
@@ -341,15 +423,19 @@ export function DashboardPage() {
       : totals.behind > 0
         ? `${totals.behind} of ${rows.length} assignments are behind. Ask for a reassignment plan.`
         : totals.slowest !== null
-          ? `Everyone is on pace. The slowest assignment finishes in about ${totals.slowest} days.`
+          ? `On track! At the current pace, active goals complete in about ${totals.slowest} days.`
           : 'Everyone is on pace.';
 
   return (
     <div className="k-page">
       <PageHeader
-        icon={<Home className="h-6 w-6" aria-hidden="true" />}
         title={`${t.w02.title}, ${firstName || (isTa ? 'தலைவர்' : 'Leader')}!`}
-        subtitle={`Live overview for ${data?.group.name ?? 'your SHG'} · ${totals.members} active members contributing`}
+        titleTrailing={
+          <span aria-hidden="true" className="text-2xl leading-none">
+            👋
+          </span>
+        }
+        subtitle={`Here's how ${data?.group.name ?? 'Mullai SHG'} is doing today · ${totals.members} active members contributing`}
         actions={
           <>
             <span className="k-btn k-btn-ghost pointer-events-none">
@@ -378,7 +464,7 @@ export function DashboardPage() {
         }
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
         <KpiTile
           data-testid="w02-kpi-active-orders"
           tone="mint"
@@ -404,58 +490,59 @@ export function DashboardPage() {
           label={t.w02.kpiPending}
           value={formatPaiseInr(kpis?.pending_payments_paise ?? 0)}
           valueColor="var(--money-pending)"
-          subline="Ready for UPI or approval"
+          subline={`${unpaidMemberRows.length || awaitingPayout.length} pending · Ready for UPI`}
           icon={<Wallet className="h-6 w-6" aria-hidden="true" />}
           onClick={() => navigate('/finance')}
         />
         <KpiTile
           data-testid="w02-kpi-earnings"
-          tone="cream"
+          tone="sage"
           label={t.w02.kpiEarnings}
           value={formatPaiseInr(kpis?.total_earnings_month_paise ?? 0)}
+          delta="+18%"
           subline={`${orders.length} orders on record`}
           icon={<BarChart3 className="h-6 w-6" aria-hidden="true" />}
           onClick={() => navigate('/reports')}
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <section className="k-card pb-4" aria-label="Production and revenue trend">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <section className="k-card pb-5" aria-label="Production and revenue trend">
           <CardHead
             icon={<BarChart3 className="h-5 w-5" aria-hidden="true" />}
-            title="Production & revenue trend"
+            title="Production & Revenue Trend (Last 6 Months)"
             action={{ label: 'Analytics', onClick: () => navigate('/reports') }}
           />
-          <div className="mt-2 h-64 px-2">
+          <div className="mt-3 h-[272px] px-4">
             {hasTrend ? (
               <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={trend} margin={{ top: 12, right: 8, left: 0, bottom: 0 }}>
+                <ComposedChart data={trend} margin={{ top: 14, right: 10, left: 0, bottom: 0 }}>
                   <CartesianGrid vertical={false} stroke="#efe9de" />
-                  <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 12 }} />
-                  <YAxis yAxisId="u" tickLine={false} axisLine={false} tick={{ fontSize: 12 }} width={44} />
+                  <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: '#5C6862' }} />
+                  <YAxis yAxisId="u" tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: '#5C6862' }} width={46} />
                   <YAxis
                     yAxisId="r"
                     orientation="right"
                     tickLine={false}
                     axisLine={false}
-                    tick={{ fontSize: 12 }}
-                    width={64}
+                    tick={{ fontSize: 12, fill: '#5C6862' }}
+                    width={68}
                     tickFormatter={(v: number) => formatPaiseInr(v * 100)}
                   />
                   <Tooltip
                     formatter={(v, name) =>
-                      name === 'Revenue earned' ? formatPaiseInr(Number(v) * 100) : `${v} units`
+                      name === 'Revenue (₹)' ? formatPaiseInr(Number(v) * 100) : `${v} units`
                     }
                   />
                   <Legend iconType="circle" />
-                  <Bar yAxisId="u" dataKey="units" name="Units finished" fill="#0F6E55" radius={[8, 8, 0, 0]} maxBarSize={44} />
+                  <Bar yAxisId="u" dataKey="units" name="Units Produced" fill="#1E9E76" radius={[8, 8, 0, 0]} maxBarSize={44} />
                   <Line
                     yAxisId="r"
                     dataKey="revenue"
-                    name="Revenue earned"
-                    stroke="#ec5d4c"
+                    name="Revenue (₹)"
+                    stroke="#EC5D4C"
                     strokeWidth={2.5}
-                    dot={{ r: 4, fill: '#fff', stroke: '#ec5d4c', strokeWidth: 2 }}
+                    dot={{ r: 4, fill: '#fff', stroke: '#EC5D4C', strokeWidth: 2.2 }}
                   />
                 </ComposedChart>
               </ResponsiveContainer>
@@ -468,17 +555,29 @@ export function DashboardPage() {
           </div>
         </section>
 
-        <div className="flex flex-col gap-3.5">
-          <section className="k-card p-4">
-            <h2 className="k-card-title">
-              <Target className="h-5 w-5" aria-hidden="true" />
-              Team goal
-            </h2>
-            <div className="font-display mt-1.5 text-2xl font-bold">{totals.assigned.toLocaleString('en-IN')} units</div>
-            <div className="k-progress k-progress-lg mt-2.5">
-              <span style={{ width: `${totals.pct}%` }} />
+        <div className="flex flex-col gap-4">
+          <section className="k-card p-5">
+            <div className="flex items-center gap-3.5">
+              <span
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full"
+                style={{ backgroundColor: 'var(--coral-100)', color: 'var(--coral-500)' }}
+                aria-hidden="true"
+              >
+                <Target className="h-6 w-6" />
+              </span>
+              <div>
+                <h2 className="text-xs font-bold" style={{ color: 'var(--text-secondary)' }}>
+                  This Month&apos;s Goal
+                </h2>
+                <div className="font-display text-2xl leading-tight font-bold">
+                  {totals.assigned.toLocaleString('en-IN')} units
+                </div>
+              </div>
             </div>
-            <div className="mt-1.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
+            <div className="k-progress k-progress-lg mt-3.5">
+              <span style={{ width: `${totals.pct}%`, backgroundColor: '#1E9E76' }} />
+            </div>
+            <div className="mt-2 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
               {totals.done.toLocaleString('en-IN')} / {totals.assigned.toLocaleString('en-IN')} units ({totals.pct}%)
             </div>
           </section>
@@ -486,24 +585,26 @@ export function DashboardPage() {
           <button
             type="button"
             onClick={openAi}
-            className="k-card flex items-start gap-3 p-4 text-left transition-colors hover:bg-[#f2faf6]"
-            style={{ backgroundColor: 'var(--tile-mint)' }}
+            className="k-card flex items-start gap-3.5 border p-5 text-left transition-colors hover:bg-[#ddf2e7]"
+            style={{ backgroundColor: 'var(--tile-mint)', borderColor: '#CBEBD9' }}
           >
             <Sparkles className="mt-0.5 h-5 w-5 shrink-0" style={{ color: 'var(--primary-600)' }} aria-hidden="true" />
             <span className="flex-1">
-              <span className="block text-sm font-bold">AI Coordinator</span>
-              <span className="mt-0.5 block text-xs" style={{ color: 'var(--text-secondary)' }}>
+              <span className="block text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+                AI Coordinator
+              </span>
+              <span className="mt-1 block text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
                 {aiLine}
               </span>
             </span>
             <ChevronRight className="mt-1 h-4 w-4 shrink-0 opacity-60" aria-hidden="true" />
           </button>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-3">
             <button
               type="button"
               onClick={() => navigate('/orders?new=1')}
-              className="k-subcard flex items-center gap-2 text-left text-xs font-bold transition-colors hover:bg-[#eef7f2]"
+              className="k-subcard flex items-center gap-2.5 text-left text-xs font-bold transition-colors hover:bg-[#eef7f2]"
             >
               <PackagePlus className="h-4 w-4 shrink-0" style={{ color: 'var(--coral-500)' }} aria-hidden="true" />
               Create Order
@@ -511,7 +612,7 @@ export function DashboardPage() {
             <button
               type="button"
               onClick={() => navigate('/finance')}
-              className="k-subcard flex items-center gap-2 text-left text-xs font-bold transition-colors hover:bg-[#eef7f2]"
+              className="k-subcard flex items-center gap-2.5 text-left text-xs font-bold transition-colors hover:bg-[#eef7f2]"
             >
               <CreditCard className="h-4 w-4 shrink-0" style={{ color: 'var(--primary-500)' }} aria-hidden="true" />
               Pay Members
@@ -519,7 +620,7 @@ export function DashboardPage() {
             <button
               type="button"
               onClick={() => navigate('/members')}
-              className="k-subcard flex items-center gap-2 text-left text-xs font-bold transition-colors hover:bg-[#eef7f2]"
+              className="k-subcard flex items-center gap-2.5 text-left text-xs font-bold transition-colors hover:bg-[#eef7f2]"
             >
               <UserPlus className="h-4 w-4 shrink-0" style={{ color: 'var(--primary-500)' }} aria-hidden="true" />
               Add Member
@@ -527,7 +628,7 @@ export function DashboardPage() {
             <button
               type="button"
               onClick={() => navigate('/announcements')}
-              className="k-subcard flex items-center gap-2 text-left text-xs font-bold transition-colors hover:bg-[#eef7f2]"
+              className="k-subcard flex items-center gap-2.5 text-left text-xs font-bold transition-colors hover:bg-[#eef7f2]"
             >
               <MessageSquare className="h-4 w-4 shrink-0" style={{ color: 'var(--info-500)' }} aria-hidden="true" />
               Broadcast
@@ -536,21 +637,19 @@ export function DashboardPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-        <section className="k-card pb-2" aria-label="Orders due soon">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2 min-[1700px]:grid-cols-[1.2fr_1fr_0.9fr]">
+        <section className="k-card pb-3" aria-label="Orders due soon">
           <CardHead
             icon={<CalendarRange className="h-5 w-5" aria-hidden="true" />}
-            title="Orders due soon"
-            action={{ label: 'View all', onClick: () => navigate('/orders') }}
+            title="Orders Due Soon"
+            action={{ label: 'View All', onClick: () => navigate('/orders') }}
           />
-          <div className="mt-3 overflow-x-auto">
+          <div className="k-table-wrap mt-3">
             <table className="k-table">
               <thead>
                 <tr>
-                  <th>Client &amp; order</th>
-                  <th>Qty</th>
-                  <th>Deadline</th>
-                  <th>Status</th>
+                  <th>Client &amp; Order</th>
+                  <th className="text-right">Due</th>
                 </tr>
               </thead>
               <tbody>
@@ -558,28 +657,29 @@ export function DashboardPage() {
                   const st = orderStatusKind(o);
                   return (
                     <tr key={o.id} data-clickable="true" onClick={() => navigate(`/orders/${o.id}`)}>
-                      <td>
-                        <div className="font-semibold">{o.buyer_name}</div>
-                        <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                          {isTa ? o.product_name_ta : o.product_name}
+                      <td className="k-td-fluid">
+                        <div className="flex items-center gap-2.5">
+                          <ProductThumbnail productName={o.product_name} size="sm" />
+                          <div className="min-w-0">
+                            <div className="truncate font-semibold">{o.buyer_name}</div>
+                            <div className="truncate text-xs" style={{ color: 'var(--text-secondary)' }}>
+                              {isTa ? o.product_name_ta : o.product_name} · {o.quantity} units
+                            </div>
+                          </div>
                         </div>
                       </td>
-                      <td>{o.quantity}</td>
-                      <td>
-                        <div>{formatDeadline(o.deadline)}</div>
-                        <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                          {daysLeftLabel(o.deadline)}
-                        </div>
-                      </td>
-                      <td>
+                      <td className="w-[1%] text-right">
                         <StatusChip kind={st.kind} label={st.label} />
+                        <div className="mt-1 text-[11px] whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>
+                          {formatDeadline(o.deadline)} · {daysLeftLabel(o.deadline)}
+                        </div>
                       </td>
                     </tr>
                   );
                 })}
                 {dueSoon.length === 0 && (
                   <tr>
-                    <td colSpan={4} className="py-8 text-center" style={{ color: 'var(--text-secondary)' }}>
+                    <td colSpan={2} className="py-8 text-center" style={{ color: 'var(--text-secondary)' }}>
                       No open orders. Create one from Clients &amp; Orders.
                     </td>
                   </tr>
@@ -589,45 +689,75 @@ export function DashboardPage() {
           </div>
         </section>
 
-        <section className="k-card pb-2" aria-label="Pending payments">
+        <section className="k-card pb-3" aria-label="Pending payments">
           <CardHead
             icon={<Wallet className="h-5 w-5" aria-hidden="true" />}
-            title="Pending payments"
-            action={{ label: 'View all', onClick: () => navigate('/finance') }}
+            title="Pending Payments"
+            action={{ label: 'View All', onClick: () => navigate('/finance') }}
           />
-          <div className="mt-3 overflow-x-auto">
+          <div className="k-table-wrap mt-3">
             <table className="k-table">
               <thead>
                 <tr>
-                  <th>For order</th>
-                  <th>Amount</th>
-                  <th>Action</th>
+                  <th>Member</th>
+                  <th className="text-right">Amount</th>
+                  <th />
                 </tr>
               </thead>
               <tbody>
-                {awaitingPayout.map((l) => (
-                  <tr key={l.ledger_id}>
-                    <td>
-                      <div className="font-semibold">{l.product_name}</div>
-                      <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                        {l.quorum.allowed ? 'Ready for UPI' : `Missing: ${l.quorum.missing.join(', ') || 'checks'}`}
-                      </div>
-                    </td>
-                    <td className="font-display font-bold">{formatPaiseInr(l.total_net_paise)}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className="k-btn k-btn-primary k-btn-sm"
-                        onClick={() => navigate(`/finance/${l.ledger_id}`)}
-                      >
-                        {l.quorum.allowed ? 'Pay now' : 'Review'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-                {awaitingPayout.length === 0 && (
+                {unpaidMemberRows.length > 0 ? (
+                  unpaidMemberRows.map((row) => (
+                    <tr key={row.memberId}>
+                      <td className="k-td-fluid">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <MemberAvatar id={row.memberId} name={row.name} />
+                          <div className="min-w-0">
+                            <div className="truncate font-semibold">{row.name}</div>
+                            <div className="truncate text-xs" style={{ color: 'var(--text-secondary)' }}>
+                              {row.orderLabel}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="font-display text-right font-bold whitespace-nowrap">{formatPaiseInr(row.amountPaise)}</td>
+                      <td className="w-[1%] text-right">
+                        <button
+                          type="button"
+                          className="k-btn k-btn-primary k-btn-sm"
+                          onClick={() => navigate(`/finance/${row.ledgerId}?pay=${row.memberId}`)}
+                        >
+                          Pay now
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                ) : awaitingPayout.length > 0 ? (
+                  awaitingPayout.map((l) => (
+                    <tr key={l.ledger_id}>
+                      <td>
+                        <div className="font-semibold">{l.product_name}</div>
+                        <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                          {l.quorum.allowed ? 'Ready for UPI' : `Missing: ${l.quorum.missing.join(', ') || 'checks'}`}
+                        </div>
+                      </td>
+                      <td className="font-display font-bold">{formatPaiseInr(l.total_net_paise)}</td>
+                      <td className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                        {l.order_id}
+                      </td>
+                      <td className="text-right">
+                        <button
+                          type="button"
+                          className="k-btn k-btn-primary k-btn-sm"
+                          onClick={() => navigate(`/finance/${l.ledger_id}`)}
+                        >
+                          {l.quorum.allowed ? 'Pay now' : 'Review'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                ) : (
                   <tr>
-                    <td colSpan={3} className="py-8 text-center" style={{ color: 'var(--text-secondary)' }}>
+                    <td colSpan={4} className="py-8 text-center" style={{ color: 'var(--text-secondary)' }}>
                       Nothing waiting. Every ledger is paid.
                     </td>
                   </tr>
@@ -637,59 +767,81 @@ export function DashboardPage() {
           </div>
         </section>
 
-        <section className="k-card pb-3" aria-label="Recent activity">
+        <section className="k-card pb-5 lg:col-span-2 min-[1700px]:col-span-1" aria-label="Recent activity">
           <CardHead
             icon={<Activity className="h-5 w-5" aria-hidden="true" />}
             title={t.w02.recentActivity}
-            action={{ label: 'View all', onClick: () => navigate('/audit') }}
+            action={{ label: 'View All', onClick: () => navigate('/audit') }}
           />
           {(data?.recent_activity ?? []).length === 0 ? (
-            <p className="px-5 py-8 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>
+            <p className="px-6 py-8 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>
               {t.w02.noAudit}
             </p>
           ) : (
-            <ul className="mt-3 space-y-1 px-3">
-              {data!.recent_activity.slice(0, 5).map((act) => (
-                <li key={act.id} className="flex items-start gap-3 rounded-xl px-2 py-2.5">
-                  <span
-                    className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
-                    style={{ backgroundColor: 'var(--primary-50)', color: 'var(--primary-600)' }}
-                  >
-                    {act.actor_kind === 'agent' ? (
-                      <Bot className="h-4 w-4" aria-hidden="true" />
-                    ) : (
-                      <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                    )}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-semibold">
-                      {act.actor_name} · {act.action}
-                    </div>
-                    <div className="truncate text-xs" style={{ color: 'var(--text-secondary)' }}>
-                      {act.entity} {act.entity_id} · {formatTimeHms(act.at)}
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <div className="relative mt-4 px-5">
+              <div
+                className="pointer-events-none absolute top-4 bottom-4 left-[29px] w-px"
+                style={{ backgroundColor: 'var(--border)' }}
+                aria-hidden="true"
+              />
+              <ul className="space-y-4">
+                {data!.recent_activity.slice(0, 5).map((act) => {
+                  const vis = activityVisual(act.action, act.actor_kind);
+                  return (
+                    <li key={act.id} className="relative flex items-start gap-3">
+                      <span
+                        className="relative z-10 mt-2.5 h-2.5 w-2.5 shrink-0 rounded-full ring-4 ring-white"
+                        style={{ backgroundColor: vis.dot }}
+                        aria-hidden="true"
+                      />
+                      <span
+                        className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
+                        style={{ backgroundColor: vis.bg, color: vis.fg }}
+                        aria-hidden="true"
+                      >
+                        {vis.icon === 'bot' ? (
+                          <Bot className="h-4 w-4" />
+                        ) : vis.icon === 'plus' ? (
+                          <Plus className="h-4 w-4" />
+                        ) : vis.icon === 'users' ? (
+                          <Users className="h-4 w-4" />
+                        ) : vis.icon === 'wallet' ? (
+                          <Wallet className="h-4 w-4" />
+                        ) : (
+                          <Check className="h-4 w-4" />
+                        )}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                          {act.actor_name} · {act.action.replace(/_/g, ' ')}
+                        </div>
+                        <div className="truncate text-xs" style={{ color: 'var(--text-secondary)' }}>
+                          {act.entity} {act.entity_id} · {formatTimeHms(act.at)}
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           )}
         </section>
       </div>
 
       <section className="k-card overflow-hidden">
-        <div className="flex items-center justify-between pr-5">
+        <div className="flex items-center justify-between pr-6">
           <CardHead icon={<Users className="h-5 w-5" aria-hidden="true" />} title={t.w02.productionTitle} />
-          <span className="mt-4 text-xs" style={{ color: 'var(--text-secondary)' }}>
+          <span className="mt-5 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
             {rows.length} assignments
           </span>
         </div>
-        <div className="mt-3 max-h-96 overflow-auto">
+        <div className="k-table-wrap mt-3">
           <table className="k-table">
-            <thead className="sticky top-0 z-10">
+            <thead>
               {table.getHeaderGroups().map((hg) => (
                 <tr key={hg.id}>
                   {hg.headers.map((header) => (
-                    <th key={header.id}>
+                    <th key={header.id} className={columnClass(header.column.columnDef.meta)}>
                       {header.column.getCanSort() ? (
                         <button type="button" onClick={header.column.getToggleSortingHandler()} className="k-th-btn">
                           {flexRender(header.column.columnDef.header, header.getContext())}
@@ -704,10 +856,12 @@ export function DashboardPage() {
               ))}
             </thead>
             <tbody>
-              {table.getRowModel().rows.map((row) => (
+              {table.getRowModel().rows.slice(0, showAllRows ? undefined : PRODUCTION_PREVIEW_ROWS).map((row) => (
                 <tr key={row.id} data-clickable="true" onClick={() => navigate(`/orders/${row.original.order_id}`)}>
                   {row.getVisibleCells().map((cell) => (
-                    <td key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>
+                    <td key={cell.id} className={columnClass(cell.column.columnDef.meta)}>
+                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    </td>
                   ))}
                 </tr>
               ))}
@@ -721,24 +875,31 @@ export function DashboardPage() {
             </tbody>
           </table>
         </div>
+        {rows.length > PRODUCTION_PREVIEW_ROWS && (
+          <div className="border-t px-6 py-3.5 text-center" style={{ borderColor: 'var(--border)' }}>
+            <button type="button" onClick={() => setShowAllRows((v) => !v)} className="k-link">
+              {showAllRows ? 'Show fewer' : `Show all ${rows.length} assignments`}
+            </button>
+          </div>
+        )}
       </section>
 
       {(data?.agent_inbox ?? []).length > 0 && (
-        <section className="k-card p-5" aria-label={t.w02.agentInbox}>
-          <h2 className="k-card-title mb-3">
-            <Bot className="h-5 w-5" aria-hidden="true" />
+        <section className="k-card p-6" aria-label={t.w02.agentInbox}>
+          <h2 className="k-card-title mb-3.5">
+            <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
             {t.w02.agentInbox}
           </h2>
-          <ul className="grid gap-3 md:grid-cols-2">
+          <ul className="grid gap-3.5 md:grid-cols-2">
             {data!.agent_inbox.map((prop) => (
               <li
                 key={prop.id}
-                className="flex flex-col justify-between gap-3 rounded-xl border p-3.5"
+                className="flex flex-col justify-between gap-3 rounded-2xl border p-4"
                 style={{ backgroundColor: 'var(--primary-50)', borderColor: 'var(--border)' }}
               >
                 <div>
                   <div className="text-sm font-semibold">{isTa ? prop.reason_ta : prop.reason_en}</div>
-                  <div className="mt-0.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
+                  <div className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
                     {prop.kind} · {prop.order_id ?? 'Group'} · {prop.status}
                   </div>
                 </div>

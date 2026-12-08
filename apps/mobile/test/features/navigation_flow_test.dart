@@ -169,6 +169,8 @@ void main() {
     testWidgets('member depth-2 navigation pops one level back to Messages, '
         'then back to Home', (tester) async {
       await _pump(tester, role: Role.member, location: '/m/home');
+      await tester.ensureVisible(find.byKey(const Key('m03_row_messages')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('m03_row_messages')));
       await tester.pumpAndSettle();
       expect(find.byType(M10MessagesScreen), findsOneWidget);

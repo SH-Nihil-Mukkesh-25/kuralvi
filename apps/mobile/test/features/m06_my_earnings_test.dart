@@ -73,7 +73,7 @@ void main() {
     await tester.pump();
     expect(
       container.read(lastSpokenTextProvider),
-      'Jute Bags. 4,200 rupees, Paid.',
+      'Jute Bags. four thousand two hundred rupees, Paid.',
     );
 
     // Tap row -> receipt sheet
@@ -87,7 +87,7 @@ void main() {
     await tester.pump();
     expect(
       container.read(lastSpokenTextProvider),
-      contains('4,200 rupees Paid'),
+      contains('four thousand two hundred rupees Paid'),
     );
     expect(
       container.read(lastSpokenTextProvider),

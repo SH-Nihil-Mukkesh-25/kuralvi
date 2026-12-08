@@ -22,6 +22,7 @@ import {
   PackageOpen,
   Plus,
   Search,
+  Store,
   Users,
   Wallet,
   X,
@@ -33,6 +34,7 @@ import { KpiTile } from '../components/KpiTile';
 import { MemberAvatar } from '../components/MemberAvatar';
 import { Modal } from '../components/Modal';
 import { PageHeader } from '../components/PageHeader';
+import { ProductThumbnail } from '../components/ProductThumbnail';
 import { StatusChip } from '../components/StatusChip';
 import { useApp } from '../context/AppContext';
 import { costOrder, formatPaiseInr } from '../domain/money';
@@ -112,14 +114,9 @@ function OrderPanel({
         </button>
       </div>
 
-      <div className="flex-1 space-y-3.5 overflow-y-auto p-5">
-        <div className="flex items-start gap-3">
-          <span
-            className="inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl"
-            style={{ backgroundColor: 'var(--tile-peach)', color: 'var(--coral-500)' }}
-          >
-            <PackageOpen className="h-7 w-7" aria-hidden="true" />
-          </span>
+      <div className="min-w-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto p-5">
+        <div className="flex items-start gap-3.5">
+          <ProductThumbnail productName={order.product_name} size="lg" />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-display text-base font-bold" style={{ color: 'var(--primary-700)' }}>
@@ -606,6 +603,8 @@ export function OrdersPage() {
     }
   }
 
+  const compact = Boolean(selected) && tab === 'orders';
+
   const columns = useMemo(
     () => [
       columnHelper.accessor('id', {
@@ -618,22 +617,49 @@ export function OrdersPage() {
       }),
       columnHelper.accessor('buyer_name', {
         header: 'Client',
-        cell: (info) => <span className="font-semibold">{info.getValue()}</span>,
+        cell: (info) => (
+          <span className="flex items-center gap-2">
+            <span
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+              style={{ backgroundColor: 'var(--coral-100)', color: 'var(--coral-500)' }}
+              aria-hidden="true"
+            >
+              <Store className="h-3.5 w-3.5" />
+            </span>
+            <span className="block max-w-[180px] truncate font-semibold" title={info.getValue()}>
+              {info.getValue()}
+            </span>
+          </span>
+        ),
       }),
       columnHelper.accessor((o) => (isTa ? o.product_name_ta : o.product_name), {
         id: 'product',
         header: 'Product',
-        cell: (info) => (
-          <span className="flex items-center gap-2.5">
-            <span
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
-              style={{ backgroundColor: 'var(--tile-peach)', color: 'var(--coral-500)' }}
-            >
-              <PackageOpen className="h-4 w-4" aria-hidden="true" />
+        cell: (info) => {
+          const row = info.row.original;
+          return (
+            <span className="flex items-center gap-2.5">
+              <ProductThumbnail productName={row.product_name} size="md" />
+              <span className="min-w-0">
+                <span className={`block truncate font-semibold ${compact ? '' : 'max-w-[200px]'}`} title={info.getValue()}>
+                  {info.getValue()}
+                </span>
+                {compact ? (
+                  <span className="block truncate text-xs" style={{ color: 'var(--text-secondary)' }}>
+                    <span className="font-display font-bold" style={{ color: 'var(--primary-700)' }}>
+                      {row.id}
+                    </span>{' '}
+                    · {row.buyer_name} · {row.quantity} units
+                  </span>
+                ) : (
+                  <span className="block max-w-[200px] truncate text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                    {isTa ? row.product_name : row.product_name_ta}
+                  </span>
+                )}
+              </span>
             </span>
-            <span className="font-semibold">{info.getValue()}</span>
-          </span>
-        ),
+          );
+        },
       }),
       columnHelper.accessor('quantity', { header: 'Quantity' }),
       columnHelper.accessor('rate_paise_per_unit', {
@@ -644,8 +670,8 @@ export function OrdersPage() {
         header: 'Deadline',
         cell: (info) => (
           <div>
-            <div>{formatDeadline(info.getValue())}</div>
-            <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+            <div className="font-medium whitespace-nowrap">{formatDeadline(info.getValue())}</div>
+            <div className="text-xs whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>
               {daysLeftLabel(info.getValue())}
             </div>
           </div>
@@ -655,17 +681,45 @@ export function OrdersPage() {
         header: 'Status',
         cell: (info) => {
           const st = orderStatusKind(info.row.original);
-          return <StatusChip kind={st.kind} label={st.label} />;
+          if (!compact) return <StatusChip kind={st.kind} label={st.label} />;
+          const due = info.row.original.deadline;
+          return (
+            <div className="text-right">
+              <StatusChip kind={st.kind} label={st.label} />
+              <div className="mt-1 text-[11px] whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>
+                {formatDeadline(due)} · {daysLeftLabel(due)}
+              </div>
+            </div>
+          );
         },
       }),
+      columnHelper.display({
+        id: 'chevron',
+        header: '',
+        cell: () => <ChevronRight className="h-4 w-4 opacity-40" aria-hidden="true" />,
+      }),
     ],
-    [isTa],
+    [isTa, compact],
   );
 
   const table = useReactTable({
     data: filtered,
     columns,
-    state: { sorting },
+    state: {
+      sorting,
+      // Compact two-column table while the detail panel is open, so it fits beside the panel without
+      // a horizontal scrollbar: ID, client and quantity move under the product; deadline under the status.
+      columnVisibility: compact
+        ? {
+            id: false,
+            buyer_name: false,
+            quantity: false,
+            rate_paise_per_unit: false,
+            deadline: false,
+            chevron: false,
+          }
+        : {},
+    },
     initialState: { pagination: { pageSize: PAGE_SIZE } },
     onSortingChange: setSorting,
     getCoreRowModel: getCoreRowModel(),
@@ -716,16 +770,16 @@ export function OrdersPage() {
         }
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
         <KpiTile tone="mint" label="Active Orders" value={String(kpi.active)} icon={<PackageOpen className="h-6 w-6" aria-hidden="true" />} />
         <KpiTile tone="peach" label="Clients" value={String(kpi.clients)} icon={<Users className="h-6 w-6" aria-hidden="true" />} />
         <KpiTile tone="aqua" label="Completed (This Month)" value={String(kpi.completed)} icon={<CheckCircle2 className="h-6 w-6" aria-hidden="true" />} />
         <KpiTile tone="cream" label="Revenue (This Month)" value={formatPaiseInr(kpi.revenue)} icon={<Wallet className="h-6 w-6" aria-hidden="true" />} />
       </div>
 
-      <div className={`grid items-start gap-4 ${selected && tab === 'orders' ? 'xl:grid-cols-[minmax(0,1fr)_440px]' : ''}`}>
+      <div className={`grid items-start gap-5 ${selected && tab === 'orders' ? 'xl:grid-cols-[minmax(0,1fr)_420px]' : ''}`}>
         <section className="k-card overflow-hidden">
-          <div className="k-tabs px-5 pt-2" role="tablist" aria-label="Orders or clients">
+          <div className="k-tabs px-6 pt-2" role="tablist" aria-label="Orders or clients">
             {(['orders', 'clients'] as const).map((id) => (
               <button
                 key={id}
@@ -742,7 +796,7 @@ export function OrdersPage() {
 
           {tab === 'orders' ? (
             <>
-              <div className="flex flex-wrap items-center gap-2.5 p-4">
+              <div className="flex flex-wrap items-center gap-3 px-6 py-5">
                 <select
                   aria-label="Filter orders by status"
                   value={statusFilter}
@@ -772,7 +826,7 @@ export function OrdersPage() {
                 </div>
               </div>
 
-              <div className="overflow-x-auto">
+              <div className="k-table-wrap">
                 <table className="k-table">
                   <thead>
                     {table.getHeaderGroups().map((hg) => (
@@ -800,13 +854,15 @@ export function OrdersPage() {
                         }}
                       >
                         {row.getVisibleCells().map((cell) => (
-                          <td key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>
+                          <td key={cell.id} className={compact && cell.column.id === 'product' ? 'k-td-fluid' : undefined}>
+                            {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                          </td>
                         ))}
                       </tr>
                     ))}
                     {filtered.length === 0 && (
                       <tr>
-                        <td colSpan={7} className="py-10 text-center" style={{ color: 'var(--text-secondary)' }}>
+                        <td colSpan={8} className="py-10 text-center" style={{ color: 'var(--text-secondary)' }}>
                           No matching orders found. Clear filters or create a new order.
                         </td>
                       </tr>
@@ -815,26 +871,46 @@ export function OrdersPage() {
                 </table>
               </div>
 
-              <div className="flex items-center justify-between border-t px-5 py-3 text-xs" style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}>
+              <div className="flex items-center justify-between border-t px-6 py-4 text-xs" style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}>
                 <span>
                   Showing {filtered.length === 0 ? 0 : pageIndex * PAGE_SIZE + 1}–
                   {Math.min((pageIndex + 1) * PAGE_SIZE, filtered.length)} of {filtered.length} orders
                 </span>
                 <div className="flex items-center gap-1.5">
-                  <button type="button" aria-label="Previous page" className="k-btn k-btn-ghost k-btn-sm w-8 px-0" disabled={!table.getCanPreviousPage()} onClick={() => table.previousPage()}>
+                  <button
+                    type="button"
+                    aria-label="Previous page"
+                    className="k-page-btn"
+                    disabled={!table.getCanPreviousPage()}
+                    onClick={() => table.previousPage()}
+                  >
                     <ChevronLeft className="h-4 w-4" />
                   </button>
-                  <span className="px-1 font-bold" style={{ color: 'var(--text-primary)' }}>
-                    {pageCount === 0 ? 0 : pageIndex + 1} / {pageCount}
-                  </span>
-                  <button type="button" aria-label="Next page" className="k-btn k-btn-ghost k-btn-sm w-8 px-0" disabled={!table.getCanNextPage()} onClick={() => table.nextPage()}>
+                  {Array.from({ length: Math.max(1, pageCount) }, (_, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      data-active={pageIndex === idx ? 'true' : undefined}
+                      onClick={() => table.setPageIndex(idx)}
+                      className="k-page-btn"
+                    >
+                      {idx + 1}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    aria-label="Next page"
+                    className="k-page-btn"
+                    disabled={!table.getCanNextPage()}
+                    onClick={() => table.nextPage()}
+                  >
                     <ChevronRight className="h-4 w-4" />
                   </button>
                 </div>
               </div>
             </>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="k-table-wrap">
               <table className="k-table">
                 <thead>
                   <tr>
@@ -874,6 +950,7 @@ export function OrdersPage() {
         </section>
 
         {selected && tab === 'orders' && (
+          <div className="xl:sticky xl:top-6">
           <OrderPanel
             order={selected}
             detail={detailQuery.data}
@@ -888,6 +965,7 @@ export function OrdersPage() {
             }}
             advancing={advancing}
           />
+          </div>
         )}
       </div>
 

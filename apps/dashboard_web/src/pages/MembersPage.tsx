@@ -30,6 +30,10 @@ import { useApp } from '../context/AppContext';
 import { formatPaiseInr } from '../domain/money';
 import { getTranslations } from '../i18n/translations';
 
+/** Optional per-column class (e.g. hide a low-priority column on narrow screens). */
+const columnClass = (meta: unknown): string | undefined => (meta as { className?: string } | undefined)?.className;
+
+
 const columnHelper = createColumnHelper<DashboardMemberItemDto>();
 
 export function MembersPage() {
@@ -194,6 +198,7 @@ export function MembersPage() {
       }),
       columnHelper.accessor('daily_rate_units', {
         header: 'Capacity',
+        meta: { className: 'hidden xl:table-cell' },
         cell: (info) => `${info.getValue()}/day`,
       }),
       columnHelper.accessor('completed_units', {
@@ -232,6 +237,7 @@ export function MembersPage() {
       }),
       columnHelper.accessor('cloud_ai_consented', {
         header: 'Cloud AI',
+        meta: { className: 'hidden xl:table-cell' },
         cell: (info) => (
           <span
             className="rounded-full px-2.5 py-0.5 text-xs font-semibold"
@@ -296,14 +302,14 @@ export function MembersPage() {
         }
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
         <KpiTile tone="mint" label="Total Members" value={String(kpi.total)} icon={<Users className="h-6 w-6" aria-hidden="true" />} />
         <KpiTile tone="sage" label="Active Members" value={String(kpi.active)} icon={<CheckCircle2 className="h-6 w-6" aria-hidden="true" />} />
         <KpiTile tone="aqua" label="Daily Capacity" value={`${kpi.capacity} u/day`} icon={<Gauge className="h-6 w-6" aria-hidden="true" />} />
         <KpiTile tone="cream" label="Total Earned" value={formatPaiseInr(kpi.earned)} icon={<Wallet className="h-6 w-6" aria-hidden="true" />} />
       </div>
 
-      <div className={`grid items-start gap-4 ${selected ? 'xl:grid-cols-[minmax(0,1fr)_360px]' : ''}`}>
+      <div className={`grid items-start gap-5 ${selected ? 'xl:grid-cols-[minmax(0,1fr)_360px]' : ''}`}>
         <section className="k-card overflow-hidden">
           <div className="flex flex-wrap items-center gap-2.5 p-4">
             <div className="relative min-w-[200px] flex-1">
@@ -332,13 +338,13 @@ export function MembersPage() {
             </select>
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="k-table-wrap">
             <table className="k-table">
               <thead>
                 {table.getHeaderGroups().map((hg) => (
                   <tr key={hg.id}>
                     {hg.headers.map((header) => (
-                      <th key={header.id}>
+                      <th key={header.id} className={columnClass(header.column.columnDef.meta)}>
                         <button
                           type="button"
                           onClick={header.column.getToggleSortingHandler()}
@@ -361,7 +367,7 @@ export function MembersPage() {
                     onClick={() => navigate(`/members/${row.original.id}`)}
                   >
                     {row.getVisibleCells().map((cell) => (
-                      <td key={cell.id}>
+                      <td key={cell.id} className={columnClass(cell.column.columnDef.meta)}>
                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
                       </td>
                     ))}

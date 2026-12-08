@@ -41,10 +41,7 @@ class DirectMessagesSection extends ConsumerWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        m.senderName,
-                        style: memberSecondary14,
-                      ),
+                      child: Text(m.senderName, style: memberSecondary14),
                     ),
                     if (!m.isRead)
                       const StatusPill(
