@@ -44,6 +44,12 @@ final class MockKuralviRepository implements KuralviRepository {
     );
   }
 
+  /// The whole local state, for the repository that syncs it with the server.
+  Future<KuralviDemoSnapshot> loadSnapshot() => _ensureLoaded();
+
+  Future<void> replaceSnapshot(KuralviDemoSnapshot snapshot) =>
+      _persist(snapshot);
+
   @override
   Future<void> resetDemoData() async {
     await _store.clear();

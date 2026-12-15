@@ -235,11 +235,15 @@ class AiBudgetManager:
     _group_requests: dict[tuple[str, str], int] = field(default_factory=dict)
     _group_paise: dict[tuple[str, str], int] = field(default_factory=dict)
     _global_requests: dict[str, int] = field(default_factory=dict)
+    _speech_requests: dict[tuple[str, str], int] = field(default_factory=dict)
+    _speech_paise: dict[tuple[str, str], int] = field(default_factory=dict)
 
     def reset(self) -> None:
         self._group_requests.clear()
         self._group_paise.clear()
         self._global_requests.clear()
+        self._speech_requests.clear()
+        self._speech_paise.clear()
 
     @staticmethod
     def _today_key() -> str:
@@ -284,6 +288,27 @@ class AiBudgetManager:
         self._group_requests[key] = self._group_requests.get(key, 0) + 1
         self._group_paise[key] = self._group_paise.get(key, 0) + estimated_paise
         self._global_requests[day] = self._global_requests.get(day, 0) + 1
+
+    def reserve_speech(self, group_id: str, *, estimated_paise: int) -> None:
+        """Speech is priced per second and character, so it has its own daily caps."""
+        settings = get_settings()
+        key = (self._today_key(), group_id)
+        requests = self._speech_requests.get(key, 0) + 1
+        paise = self._speech_paise.get(key, 0) + estimated_paise
+        if (
+            requests > settings.speech_daily_request_budget_per_group
+            or paise > settings.speech_daily_budget_paise
+        ):
+            raise AppError(
+                code="RATE_LIMITED",
+                message="Group daily speech budget exhausted.",
+                message_ta="இன்றைய குரல் சேவை வரம்பு முடிந்தது. போனின் குரல் வசதி தொடரும்.",
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                retryable=True,
+                details={"scope": "group_speech"},
+            )
+        self._speech_requests[key] = requests
+        self._speech_paise[key] = paise
 
 
 _DEFAULT_BREAKER = CircuitBreaker()

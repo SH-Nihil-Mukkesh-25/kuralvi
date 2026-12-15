@@ -6,17 +6,19 @@ import { CollectiveIllustration } from '../components/Illustration';
 import { useApp } from '../context/AppContext';
 import { getTranslations } from '../i18n/translations';
 
+const DEFAULT_LEADER_USERNAME = 'kavitha@mullai.shg';
+const DEFAULT_LEADER_PASSWORD = 'kuralvi@123';
 const NON_LEADER_IDS = new Set(['selvi', 'selvi@mullai.shg', '+919000001014', 'operator', 'member']);
-const LEADER_USERNAMES = new Set(['kavitha@mullai.shg', 'kavitha', '+919000001000']);
-const LEADER_PASSWORDS = new Set(['kuralvi@123', '123456']);
+const LEADER_USERNAMES = new Set([DEFAULT_LEADER_USERNAME, 'kavitha', '+919000001000']);
+const LEADER_PASSWORDS = new Set([DEFAULT_LEADER_PASSWORD, '123456']);
 
 export function LoginPage() {
   const { api, setSession, enterLocalMode, locale, setLocale } = useApp();
   const t = getTranslations(locale);
   const navigate = useNavigate();
 
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
+  const [username, setUsername] = useState(DEFAULT_LEADER_USERNAME);
+  const [password, setPassword] = useState(DEFAULT_LEADER_PASSWORD);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

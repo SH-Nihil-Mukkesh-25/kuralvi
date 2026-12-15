@@ -252,6 +252,7 @@ def _reset_ai_runtime(monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setenv("GROQ_MODEL_PRIMARY", "openai/gpt-oss-120b")
     monkeypatch.setenv("GROQ_MODEL_FALLBACK", "llama-3.1-8b-instant")
     monkeypatch.setenv("GROQ_STT_MODEL", "whisper-large-v3-turbo")
+    monkeypatch.setenv("SARVAM_API_KEY", "")
     monkeypatch.setenv("LYZR_ENABLED", "true")
     monkeypatch.setenv("LYZR_API_KEY", "test_lyzr_key_placeholder")
     monkeypatch.setenv("LYZR_BASE_URL", "https://agent-prod.studio.lyzr.ai")

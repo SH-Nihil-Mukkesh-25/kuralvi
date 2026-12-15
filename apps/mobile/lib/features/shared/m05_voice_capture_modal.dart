@@ -189,7 +189,7 @@ class _M05VoiceCaptureScreenState extends ConsumerState<M05VoiceCaptureScreen> {
   late final VoiceRecorder _recorder =
       widget.recorder ?? VoiceRecorder(armWallClockTimers: true);
   late final bool _ownsRecorder = widget.recorder == null;
-  late final TtsEngine _tts = widget.ttsEngine ?? DeviceTtsEngine();
+  late final TtsEngine _tts = widget.ttsEngine ?? ref.read(ttsEngineProvider);
   late final NluRouter _nlu = NluRouter(
     grammar: const RulesNluGrammar(),
     slmHook: widget.slmHook,
@@ -246,13 +246,7 @@ class _M05VoiceCaptureScreenState extends ConsumerState<M05VoiceCaptureScreen> {
       final cloudStt = ref.read(cloudSttEngineProvider);
       final router =
           widget.sttRouter ??
-          (cloudStt != null
-              ? SttRouter(
-                  primaryLocal: PlatformSttEngine(),
-                  platformFallback: PlatformSttEngine(),
-                  cloudFallback: cloudStt,
-                )
-              : null);
+          (cloudStt != null ? ref.read(sttRouterProvider) : null);
       if (capture.pcm16Mono16k.isEmpty || router == null) {
         setState(() => _showKeypad = true);
         return;
@@ -260,13 +254,19 @@ class _M05VoiceCaptureScreenState extends ConsumerState<M05VoiceCaptureScreen> {
 
       final budgetExhausted = ref.read(cloudAiBudgetExhaustedProvider);
       final settingsConsented = ref.read(appSettingsProvider).cloudAiConsented;
-      final online = widget.isOnline && !budgetExhausted;
+      final hasSpeechServer = ref.read(speechGatewayProvider) != null;
+      final connected =
+          widget.isOnline ||
+          (hasSpeechServer && ref.read(onlineConnectivityProvider));
+      final online = connected && !budgetExhausted;
       final consented = widget.cloudAiConsented || settingsConsented;
 
       final sttOutcome = await router.transcribeWithRetry(
         pcm16Mono16k: capture.pcm16Mono16k,
         cloudAiConsented: consented,
-        isOnline: online,
+        isOnline: connected,
+        locale: ref.read(voiceLanguageProvider).localeTag,
+        preferCloud: hasSpeechServer,
       );
       if (!mounted) return;
       if (sttOutcome.shouldOpenKeypad || !sttOutcome.result.isValid) {
@@ -279,8 +279,17 @@ class _M05VoiceCaptureScreenState extends ConsumerState<M05VoiceCaptureScreen> {
         return;
       }
 
+      if (sttOutcome.result.textForCommands.trim().isEmpty) {
+        // Heard, but the numbers could not be trusted in Tamil or English.
+        setState(() {
+          _transcript = sttOutcome.result.transcript;
+          _showKeypad = true;
+        });
+        return;
+      }
+
       final outcome = await _nlu.route(
-        transcript: sttOutcome.result.transcript,
+        transcript: sttOutcome.result.textForCommands,
         sttConfidence: sttOutcome.result.confidence,
         sttEngine: sttOutcome.engineUsed,
         cloudAiConsented: consented,

@@ -1,0 +1,563 @@
+{
+  "description": "Canonical demo data shared by the server seed, the website's offline demo mode and the mobile app's offline seed. Money is integer paise; dates are offsets from the seeding time.",
+  "group": {
+    "id": "grp_mullai",
+    "name": "Mullai SHG",
+    "village": "Perur",
+    "district": "Coimbatore",
+    "state": "Tamil Nadu",
+    "language": "ta",
+    "timezone": "Asia/Kolkata",
+    "leader_id": "mem_kavitha",
+    "settings": {
+      "dispute_window_seconds": 120,
+      "quorum_pct": 50,
+      "fairness_cap_bps": 2500,
+      "min_margin_pct": 10,
+      "target_margin_pct": 10
+    }
+  },
+  "members": [
+    {
+      "id": "mem_kavitha",
+      "display_name": "Kavitha R",
+      "display_name_ta": "கவிதா",
+      "role": "leader",
+      "skills": [
+        "stitching"
+      ],
+      "phone_e164": "+919000001000",
+      "daily_rate_units": 6,
+      "avatar_color_index": 0
+    },
+    {
+      "id": "mem_meena",
+      "display_name": "Meena K",
+      "display_name_ta": "மீனா",
+      "role": "member",
+      "skills": [
+        "stitching"
+      ],
+      "phone_e164": "+919842210002",
+      "daily_rate_units": 8,
+      "avatar_color_index": 1
+    },
+    {
+      "id": "mem_lakshmi",
+      "display_name": "Lakshmi S",
+      "display_name_ta": "லட்சுமி",
+      "role": "member",
+      "skills": [
+        "stitching",
+        "digital_sakhi"
+      ],
+      "phone_e164": "+919842210003",
+      "daily_rate_units": 7,
+      "avatar_color_index": 2
+    },
+    {
+      "id": "mem_revathi",
+      "display_name": "Revathi V",
+      "display_name_ta": "ரேவதி",
+      "role": "member",
+      "skills": [
+        "cutting"
+      ],
+      "phone_e164": "+919842210004",
+      "daily_rate_units": 5,
+      "avatar_color_index": 3
+    },
+    {
+      "id": "mem_kalyani",
+      "display_name": "Kalyani A",
+      "display_name_ta": "கல்யாணி",
+      "role": "member",
+      "skills": [
+        "stitching"
+      ],
+      "phone_e164": "+919842210005",
+      "daily_rate_units": 8,
+      "avatar_color_index": 4
+    },
+    {
+      "id": "mem_selvi",
+      "display_name": "Selvi P",
+      "display_name_ta": "செல்வி",
+      "role": "approver",
+      "skills": [
+        "packing"
+      ],
+      "phone_e164": "+919842210006",
+      "daily_rate_units": 4,
+      "avatar_color_index": 5
+    },
+    {
+      "id": "mem_jaya",
+      "display_name": "Jaya M",
+      "display_name_ta": "ஜெயா",
+      "role": "member",
+      "skills": [
+        "weaving"
+      ],
+      "phone_e164": "+919842210007",
+      "daily_rate_units": 4,
+      "avatar_color_index": 6
+    },
+    {
+      "id": "mem_priya",
+      "display_name": "Priya D",
+      "display_name_ta": "பிரியா",
+      "role": "member",
+      "skills": [
+        "weaving"
+      ],
+      "phone_e164": "+919842210008",
+      "daily_rate_units": 3,
+      "avatar_color_index": 7
+    },
+    {
+      "id": "mem_anitha",
+      "display_name": "Anitha K",
+      "display_name_ta": "அனிதா",
+      "role": "member",
+      "skills": [
+        "weaving"
+      ],
+      "phone_e164": "+919842210009",
+      "daily_rate_units": 3,
+      "avatar_color_index": 0
+    },
+    {
+      "id": "mem_malar",
+      "display_name": "Malar S",
+      "display_name_ta": "மலர்",
+      "role": "member",
+      "skills": [
+        "cutting"
+      ],
+      "phone_e164": "+919842210010",
+      "daily_rate_units": 8,
+      "avatar_color_index": 1
+    },
+    {
+      "id": "mem_sumathi",
+      "display_name": "Sumathi P",
+      "display_name_ta": "சுமதி",
+      "role": "member",
+      "skills": [
+        "packing"
+      ],
+      "phone_e164": "+919842210011",
+      "daily_rate_units": 8,
+      "avatar_color_index": 2
+    },
+    {
+      "id": "mem_vasanthi",
+      "display_name": "Vasanthi R",
+      "display_name_ta": "வசந்தி",
+      "role": "member",
+      "skills": [
+        "stitching"
+      ],
+      "phone_e164": "+919842210012",
+      "daily_rate_units": 5,
+      "avatar_color_index": 3
+    },
+    {
+      "id": "mem_devi",
+      "display_name": "Devi N",
+      "display_name_ta": "தேவி",
+      "role": "member",
+      "skills": [
+        "weaving"
+      ],
+      "phone_e164": "+919842210013",
+      "daily_rate_units": 4,
+      "avatar_color_index": 4
+    },
+    {
+      "id": "mem_pushpa",
+      "display_name": "Pushpa G",
+      "display_name_ta": "புஷ்பா",
+      "role": "member",
+      "skills": [
+        "packing"
+      ],
+      "phone_e164": "+919842210014",
+      "daily_rate_units": 4,
+      "avatar_color_index": 5
+    },
+    {
+      "id": "mem_chitra",
+      "display_name": "Chitra L",
+      "display_name_ta": "சித்ரா",
+      "role": "member",
+      "skills": [
+        "cutting"
+      ],
+      "phone_e164": "+919842210015",
+      "daily_rate_units": 4,
+      "avatar_color_index": 6
+    }
+  ],
+  "orders": [
+    {
+      "id": "ORD-0108",
+      "product_name": "Jute Bags (Handicraft)",
+      "product_name_ta": "சணல் பை",
+      "quantity": 500,
+      "unit": "bags",
+      "rate_paise_per_unit": 7000,
+      "order_value_paise": 7500000,
+      "buyer_name": "Green Earth Exports",
+      "created_days_ago": 10,
+      "deadline_in_days": 10,
+      "completed_days_ago": null,
+      "status": "inProgress",
+      "intake_channel": "voice",
+      "intake_transcript": "500 jute bags for Green Earth, 20 days, 70 rupees a bag",
+      "materials_paise": 2000000,
+      "other_expenses_paise": 300000,
+      "allocations": [
+        {
+          "member_id": "mem_meena",
+          "units": 120
+        },
+        {
+          "member_id": "mem_lakshmi",
+          "units": 100
+        },
+        {
+          "member_id": "mem_revathi",
+          "units": 100
+        },
+        {
+          "member_id": "mem_kalyani",
+          "units": 100
+        },
+        {
+          "member_id": "mem_selvi",
+          "units": 80
+        }
+      ]
+    },
+    {
+      "id": "ORD-0109",
+      "product_name": "Palm-leaf Baskets",
+      "product_name_ta": "பனையோலை கூடை",
+      "quantity": 200,
+      "unit": "pcs",
+      "rate_paise_per_unit": 6000,
+      "order_value_paise": 2200000,
+      "buyer_name": "Tirupur Craft Store",
+      "created_days_ago": 3,
+      "deadline_in_days": 22,
+      "completed_days_ago": null,
+      "status": "inProgress",
+      "intake_channel": "voice",
+      "intake_transcript": null,
+      "materials_paise": 500000,
+      "other_expenses_paise": 80000,
+      "allocations": [
+        {
+          "member_id": "mem_jaya",
+          "units": 80
+        },
+        {
+          "member_id": "mem_priya",
+          "units": 60
+        },
+        {
+          "member_id": "mem_anitha",
+          "units": 60
+        }
+      ]
+    },
+    {
+      "id": "ORD-0107",
+      "product_name": "Cotton Masks",
+      "product_name_ta": "பருத்தி முகக்கவசம்",
+      "quantity": 300,
+      "unit": "pcs",
+      "rate_paise_per_unit": 3000,
+      "order_value_paise": 3600000,
+      "buyer_name": "Coimbatore Medicals",
+      "created_days_ago": 20,
+      "deadline_in_days": -6,
+      "completed_days_ago": 6,
+      "status": "completed",
+      "intake_channel": "manual",
+      "intake_transcript": null,
+      "materials_paise": 1400000,
+      "other_expenses_paise": 150000,
+      "allocations": [
+        {
+          "member_id": "mem_meena",
+          "units": 100
+        },
+        {
+          "member_id": "mem_malar",
+          "units": 100
+        },
+        {
+          "member_id": "mem_sumathi",
+          "units": 100
+        }
+      ]
+    },
+    {
+      "id": "ORD-0105",
+      "product_name": "Cotton Tote Bags",
+      "product_name_ta": "பருத்தி பை",
+      "quantity": 165,
+      "unit": "bags",
+      "rate_paise_per_unit": 7000,
+      "order_value_paise": 2310000,
+      "buyer_name": "Heritage Textiles",
+      "created_days_ago": 55,
+      "deadline_in_days": -40,
+      "completed_days_ago": 40,
+      "status": "completed",
+      "intake_channel": "manual",
+      "intake_transcript": null,
+      "materials_paise": 600000,
+      "other_expenses_paise": 90000,
+      "allocations": [
+        {
+          "member_id": "mem_meena",
+          "units": 165
+        }
+      ]
+    }
+  ],
+  "progress": [
+    {
+      "order_id": "ORD-0108",
+      "member_id": "mem_meena",
+      "units": 60,
+      "hours_ago": 48,
+      "transcript": "60 bags stitched for jute order"
+    },
+    {
+      "order_id": "ORD-0108",
+      "member_id": "mem_lakshmi",
+      "units": 15,
+      "hours_ago": 168,
+      "transcript": null
+    },
+    {
+      "order_id": "ORD-0108",
+      "member_id": "mem_lakshmi",
+      "units": 15,
+      "hours_ago": 96,
+      "transcript": null
+    },
+    {
+      "order_id": "ORD-0108",
+      "member_id": "mem_lakshmi",
+      "units": 10,
+      "hours_ago": 24,
+      "transcript": null
+    },
+    {
+      "order_id": "ORD-0108",
+      "member_id": "mem_revathi",
+      "units": 15,
+      "hours_ago": 168,
+      "transcript": null
+    },
+    {
+      "order_id": "ORD-0108",
+      "member_id": "mem_revathi",
+      "units": 20,
+      "hours_ago": 72,
+      "transcript": null
+    },
+    {
+      "order_id": "ORD-0108",
+      "member_id": "mem_kalyani",
+      "units": 20,
+      "hours_ago": 144,
+      "transcript": null
+    },
+    {
+      "order_id": "ORD-0108",
+      "member_id": "mem_kalyani",
+      "units": 20,
+      "hours_ago": 72,
+      "transcript": null
+    },
+    {
+      "order_id": "ORD-0108",
+      "member_id": "mem_kalyani",
+      "units": 10,
+      "hours_ago": 5,
+      "transcript": "10 சணல் பை முடித்துவிட்டேன்"
+    },
+    {
+      "order_id": "ORD-0108",
+      "member_id": "mem_selvi",
+      "units": 10,
+      "hours_ago": 192,
+      "transcript": null
+    },
+    {
+      "order_id": "ORD-0108",
+      "member_id": "mem_selvi",
+      "units": 10,
+      "hours_ago": 96,
+      "transcript": null
+    },
+    {
+      "order_id": "ORD-0109",
+      "member_id": "mem_jaya",
+      "units": 10,
+      "hours_ago": 24,
+      "transcript": null
+    },
+    {
+      "order_id": "ORD-0109",
+      "member_id": "mem_priya",
+      "units": 8,
+      "hours_ago": 24,
+      "transcript": null
+    },
+    {
+      "order_id": "ORD-0109",
+      "member_id": "mem_anitha",
+      "units": 6,
+      "hours_ago": 24,
+      "transcript": null
+    },
+    {
+      "order_id": "ORD-0107",
+      "member_id": "mem_meena",
+      "units": 30,
+      "hours_ago": 408,
+      "transcript": null
+    },
+    {
+      "order_id": "ORD-0107",
+      "member_id": "mem_meena",
+      "units": 40,
+      "hours_ago": 288,
+      "transcript": null
+    },
+    {
+      "order_id": "ORD-0107",
+      "member_id": "mem_meena",
+      "units": 30,
+      "hours_ago": 168,
+      "transcript": null
+    },
+    {
+      "order_id": "ORD-0107",
+      "member_id": "mem_malar",
+      "units": 30,
+      "hours_ago": 408,
+      "transcript": null
+    },
+    {
+      "order_id": "ORD-0107",
+      "member_id": "mem_malar",
+      "units": 40,
+      "hours_ago": 288,
+      "transcript": null
+    },
+    {
+      "order_id": "ORD-0107",
+      "member_id": "mem_malar",
+      "units": 30,
+      "hours_ago": 168,
+      "transcript": null
+    },
+    {
+      "order_id": "ORD-0107",
+      "member_id": "mem_sumathi",
+      "units": 30,
+      "hours_ago": 408,
+      "transcript": null
+    },
+    {
+      "order_id": "ORD-0107",
+      "member_id": "mem_sumathi",
+      "units": 40,
+      "hours_ago": 288,
+      "transcript": null
+    },
+    {
+      "order_id": "ORD-0107",
+      "member_id": "mem_sumathi",
+      "units": 30,
+      "hours_ago": 168,
+      "transcript": null
+    },
+    {
+      "order_id": "ORD-0105",
+      "member_id": "mem_meena",
+      "units": 55,
+      "hours_ago": 1248,
+      "transcript": null
+    },
+    {
+      "order_id": "ORD-0105",
+      "member_id": "mem_meena",
+      "units": 60,
+      "hours_ago": 1128,
+      "transcript": null
+    },
+    {
+      "order_id": "ORD-0105",
+      "member_id": "mem_meena",
+      "units": 50,
+      "hours_ago": 984,
+      "transcript": null
+    }
+  ],
+  "payouts": [
+    {
+      "order_id": "ORD-0108",
+      "member_id": "mem_meena",
+      "amount_paise": 420000,
+      "days_ago": 2
+    },
+    {
+      "order_id": "ORD-0108",
+      "member_id": "mem_selvi",
+      "amount_paise": 140000,
+      "days_ago": 3
+    },
+    {
+      "order_id": "ORD-0107",
+      "member_id": "mem_meena",
+      "amount_paise": 300000,
+      "days_ago": 6
+    },
+    {
+      "order_id": "ORD-0107",
+      "member_id": "mem_malar",
+      "amount_paise": 300000,
+      "days_ago": 6
+    },
+    {
+      "order_id": "ORD-0107",
+      "member_id": "mem_sumathi",
+      "amount_paise": 300000,
+      "days_ago": 6
+    },
+    {
+      "order_id": "ORD-0105",
+      "member_id": "mem_meena",
+      "amount_paise": 1155000,
+      "days_ago": 40
+    }
+  ],
+  "announcements": [
+    {
+      "id": "msg_shg_meeting",
+      "text_en": "Group meeting Friday 4 pm at the community hall.",
+      "text_ta": "வெள்ளிக்கிழமை மாலை 4 மணிக்கு சமுதாயக் கூடத்தில் குழுக் கூட்டம்.",
+      "days_ago": 1
+    }
+  ]
+}

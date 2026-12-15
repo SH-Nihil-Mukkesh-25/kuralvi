@@ -33,6 +33,8 @@ export interface DashboardKpisDto {
   group_progress_pct: number;
   total_earnings_month_paise: number;
   pending_payments_paise: number;
+  /** Value of orders completed in the last 30 days; older servers do not send it. */
+  revenue_month_paise?: number;
 }
 
 export interface DashboardProgressRowDto {

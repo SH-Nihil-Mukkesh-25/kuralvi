@@ -9,6 +9,7 @@ import 'package:kuralvi_mobile/data/repositories/launch_preferences.dart';
 import 'package:kuralvi_mobile/features/member/member_comfort.dart';
 import 'package:kuralvi_mobile/theme/kuralvi_theme.dart';
 import 'package:kuralvi_mobile/widgets/kuralvi_widgets.dart';
+import 'package:kuralvi_mobile/widgets/voice_language_picker.dart';
 
 /// "Me" spoke screen (`/m/me`): replaces the member drawer.
 /// Opened from the avatar on Home.
@@ -48,6 +49,7 @@ class M12MeScreen extends ConsumerWidget {
             textScaleFactor: textScaleFactor,
             readHomeAloud: readHomeAloud,
             languageCode: languageCode,
+            voiceLanguageCode: ref.read(chosenVoiceLanguageProvider)?.code,
           ),
         );
   }
@@ -220,6 +222,8 @@ class M12MeScreen extends ConsumerWidget {
                     );
                   },
                 ),
+                const SizedBox(height: KuralviSpacing.s16),
+                const VoiceLanguagePicker(showConsentSwitch: true),
                 const SizedBox(height: KuralviSpacing.s8),
                 const Divider(),
                 const SizedBox(height: KuralviSpacing.s8),

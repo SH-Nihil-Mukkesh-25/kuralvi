@@ -34,6 +34,7 @@ from app.observability import (
 )
 
 logger = get_logger(__name__)
+STT_TAMIL_PROMPT = "ஆர்டர், பைகள், நாட்கள், ரூபாய், முடித்தேன்"
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
 
 
@@ -402,8 +403,9 @@ class GroqGateway:
         group_id: str,
         audio_bytes: bytes,
         filename: str = "utt.wav",
+        language: str = "ta",
     ) -> dict[str, Any]:
-        """Transcribe <=15 s 16 kHz mono audio using Groq Whisper (language=ta + vocab hint)."""
+        """Transcribe <=15 s 16 kHz mono audio using Groq Whisper (Tamil adds a vocabulary hint)."""
         if not audio_bytes or len(audio_bytes) > 1_048_576:
             raise AppError(
                 code="VALIDATION_ERROR",
@@ -451,10 +453,10 @@ class GroqGateway:
             resp = await client.audio.transcriptions.create(
                 file=(filename, audio_bytes),
                 model=stt_model,
-                language="ta",
+                language=language,
                 temperature=0,
                 response_format="verbose_json",
-                prompt="ஆர்டர், பைகள், நாட்கள், ரூபாய், முடித்தேன்",
+                prompt=STT_TAMIL_PROMPT if language == "ta" else "",
             )
             latency_ms = int((time.perf_counter() - started) * 1000)
             transcript = str(getattr(resp, "text", "") or "").strip()

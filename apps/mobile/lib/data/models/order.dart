@@ -25,6 +25,7 @@ final class Order {
     this.transcript,
     this.notes,
     this.createdVia,
+    this.buyerTotal,
   });
 
   factory Order.fromJson(Map<String, Object?> json) => Order(
@@ -36,6 +37,7 @@ final class Order {
     ratePerUnit: (json['ratePerUnit']! as num).toInt(),
     buyerName: json['buyerName']! as String,
     buyerPricePerUnit: (json['buyerPricePerUnit']! as num).toInt(),
+    buyerTotal: (json['buyerTotal'] as num?)?.toInt(),
     createdAt: DateTime.parse(json['createdAt']! as String),
     deadline: DateTime.parse(json['deadline']! as String),
     completedAt: json['completedAt'] == null
@@ -61,6 +63,10 @@ final class Order {
   final int ratePerUnit;
   final String buyerName;
   final int buyerPricePerUnit;
+
+  /// Agreed order value in rupees, when it is known and does not divide
+  /// evenly into [buyerPricePerUnit].
+  final int? buyerTotal;
   final DateTime createdAt;
   final DateTime deadline;
   final DateTime? completedAt;
@@ -84,7 +90,7 @@ final class Order {
 
   int get totalMemberPayout => quantity * ratePerUnit;
 
-  int get buyerRevenue => quantity * buyerPricePerUnit;
+  int get buyerRevenue => buyerTotal ?? quantity * buyerPricePerUnit;
 
   Order copyWith({
     String? id,
@@ -104,7 +110,13 @@ final class Order {
     String? transcript,
     String? notes,
     OrderSource? createdVia,
+    int? buyerTotal,
   }) {
+    // A new price or quantity makes the old agreed total stale.
+    final repriced =
+        (buyerPricePerUnit != null &&
+            buyerPricePerUnit != this.buyerPricePerUnit) ||
+        (quantity != null && quantity != this.quantity);
     return Order(
       id: id ?? this.id,
       product: product ?? this.product,
@@ -122,6 +134,7 @@ final class Order {
       transcript: transcript ?? this.transcript,
       notes: notes ?? this.notes,
       createdVia: createdVia ?? this.createdVia,
+      buyerTotal: buyerTotal ?? (repriced ? null : this.buyerTotal),
     );
   }
 
@@ -134,6 +147,7 @@ final class Order {
     'ratePerUnit': ratePerUnit,
     'buyerName': buyerName,
     'buyerPricePerUnit': buyerPricePerUnit,
+    'buyerTotal': buyerTotal,
     'createdAt': createdAt.toIso8601String(),
     'deadline': deadline.toIso8601String(),
     'completedAt': completedAt?.toIso8601String(),

@@ -406,14 +406,7 @@ class _M10MessageDetailScreenState
       final capture = await recorder.waitForStop();
       await recorder.dispose();
       _activeRecorder = null;
-      final outcome = await ref
-          .read(sttRouterProvider)
-          .transcribeWithRetry(
-            pcm16Mono16k: capture.pcm16Mono16k,
-            cloudAiConsented: ref.read(appSettingsProvider).cloudAiConsented,
-            isOnline: online,
-            locale: isTa ? 'ta-IN' : 'en-IN',
-          );
+      final outcome = await transcribeForUi(ref, capture.pcm16Mono16k);
       final raw = outcome.result.transcript.trim();
       if (raw.isNotEmpty) {
         transcript = raw;

@@ -221,7 +221,7 @@ class KuralviLocalizationsEn extends KuralviLocalizations {
 
   @override
   String get s04CloudAiCheckbox =>
-      'Use online AI (Groq / Lyzr) when internet is available';
+      'Use online AI (Sarvam / Groq / Lyzr) when internet is available';
 
   @override
   String get s04DeclineButton => '✗ No, decline';
@@ -276,7 +276,7 @@ class KuralviLocalizationsEn extends KuralviLocalizations {
   String get s07TextSize => 'Text size';
 
   @override
-  String get s07CloudAiToggle => 'Online AI consent (Groq & Lyzr)';
+  String get s07CloudAiToggle => 'Online AI consent (Sarvam, Groq & Lyzr)';
 
   @override
   String get s07ChangePin => 'Change PIN';

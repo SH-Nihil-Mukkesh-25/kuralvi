@@ -473,10 +473,6 @@ class _ShellFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.paddingOf(context).bottom;
-    // Keep bar labels readable but inside the fixed bar at large font scales.
-    final barScaler = MediaQuery.textScalerOf(
-      context,
-    ).clamp(maxScaleFactor: 1.3);
 
     return Scaffold(
       key: scaffoldKey,
@@ -497,17 +493,22 @@ class _ShellFrame extends StatelessWidget {
               onPressed: onMicPressed,
             )
           : null,
-      bottomNavigationBar: MediaQuery(
-        data: MediaQuery.of(context).copyWith(textScaler: barScaler),
+      // Keep bar labels readable but inside the fixed bar at large font scales.
+      // This must read the MediaQuery the Scaffold gives the bar: the one from
+      // this build still has the status bar inset, and BottomAppBar would add
+      // that as a blank strip above the icons.
+      bottomNavigationBar: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.3,
         child: BottomAppBar(
-          height: _kBottomBarHeight + bottomInset,
+          // BottomAppBar adds the system inset below this height itself.
+          height: _kBottomBarHeight,
           padding: showCenterFab
               ? const EdgeInsets.symmetric(horizontal: KuralviSpacing.s8)
               : EdgeInsets.zero,
           color: KuralviColors.surface,
           surfaceTintColor: KuralviColors.transparent,
           shadowColor: KuralviColors.sheetShadowColor,
-          elevation: showCenterFab ? 4 : 0,
+          elevation: showCenterFab ? 4 : 8,
           notchMargin: 5,
           shape: showCenterFab ? const CircularNotchedRectangle() : null,
           child: DecoratedBox(
@@ -630,18 +631,15 @@ class _TabItem extends StatelessWidget {
             minHeight: KuralviSpacing.minTouchTarget,
           ),
           child: Padding(
-            padding: const EdgeInsets.only(
-              top: KuralviSpacing.s8,
-              bottom: KuralviSpacing.s8,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 2),
             child: Column(
-              mainAxisAlignment: MainAxisAlignment.end,
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 AnimatedContainer(
                   duration: reduce ? Duration.zero : KuralviSpacing.motionShort,
                   curve: KuralviSpacing.motionCurve,
-                  width: 56,
-                  height: 30,
+                  width: 60,
+                  height: 32,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: selected
@@ -654,7 +652,7 @@ class _TabItem extends StatelessWidget {
                   child: Icon(
                     selected ? tab.selectedIcon : tab.icon,
                     color: color,
-                    size: 22,
+                    size: 24,
                   ),
                 ),
                 const SizedBox(height: KuralviSpacing.s4),
@@ -664,9 +662,8 @@ class _TabItem extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
                   style: KuralviTypography.labelSm.copyWith(
-                    color: selected
-                        ? KuralviColors.textPrimary
-                        : KuralviColors.textSecondary,
+                    color: color,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                   ),
                 ),
               ],

@@ -320,7 +320,6 @@ class _M04ReportProgressScreenState
     });
 
     final recorder = ref.read(voiceRecorderFactoryProvider)();
-    final online = ref.read(onlineConnectivityProvider);
     final levelSub = recorder.levelStream.listen((level) {
       if (!mounted) return;
       setState(() => _audioLevel = level);
@@ -331,14 +330,7 @@ class _M04ReportProgressScreenState
       await levelSub.cancel();
       await recorder.dispose();
       if (!mounted) return;
-      final outcome = await ref
-          .read(sttRouterProvider)
-          .transcribeWithRetry(
-            pcm16Mono16k: capture.pcm16Mono16k,
-            cloudAiConsented: ref.read(appSettingsProvider).cloudAiConsented,
-            isOnline: online,
-            locale: isTa ? 'ta-IN' : 'en-IN',
-          );
+      final outcome = await transcribeForUi(ref, capture.pcm16Mono16k);
       if (!mounted) return;
       final transcript = outcome.result.transcript.trim();
       if (transcript.isEmpty) {
@@ -353,7 +345,11 @@ class _M04ReportProgressScreenState
         unawaited(speakUiSummary(ref, msg));
         return;
       }
-      await _parseTranscript(transcript, selected);
+      await _parseTranscript(
+        transcript,
+        selected,
+        commandText: outcome.result.textForCommands,
+      );
     } on Object catch (_) {
       await levelSub.cancel();
       await recorder.dispose();
@@ -370,10 +366,17 @@ class _M04ReportProgressScreenState
     }
   }
 
-  Future<void> _parseTranscript(String raw, _AssignmentOption selected) async {
+  /// [commandText] is the Tamil or English wording when another language was
+  /// spoken. The report keeps the member's own words.
+  Future<void> _parseTranscript(
+    String raw,
+    _AssignmentOption selected, {
+    String? commandText,
+  }) async {
     final text = raw.trim();
+    final command = (commandText ?? text).trim();
     final isTa = ref.read(localeProvider).languageCode == 'ta';
-    if (text.isEmpty) {
+    if (command.isEmpty) {
       final msg = _recognitionFailedMessage(isTa);
       setState(() {
         _orbState = VoiceOrbState.idle;
@@ -387,10 +390,10 @@ class _M04ReportProgressScreenState
     }
 
     if (_parsedUnits != null &&
-        (text == 'ஆமா' ||
-            text == 'ஆம்' ||
-            text.toLowerCase() == 'yes' ||
-            text.toLowerCase() == 'save')) {
+        (command == 'ஆமா' ||
+            command == 'ஆம்' ||
+            command.toLowerCase() == 'yes' ||
+            command.toLowerCase() == 'save')) {
       await _saveProgress(
         selected: selected,
         units: _parsedUnits!,
@@ -413,7 +416,7 @@ class _M04ReportProgressScreenState
       cloudHook: ref.read(cloudNluHookProvider),
     );
     final routed = await nlu.route(
-      transcript: text,
+      transcript: command,
       sttConfidence: 0.94,
       sttEngine: 'rules',
       cloudAiConsented: ref.read(appSettingsProvider).cloudAiConsented,

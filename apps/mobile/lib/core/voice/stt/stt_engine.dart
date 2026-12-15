@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:kuralvi_mobile/core/models/model_registry.dart';
+import 'package:kuralvi_mobile/core/voice/voice_language.dart';
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa_onnx;
 
 final class SttResult {
@@ -11,12 +12,20 @@ final class SttResult {
     required this.confidence,
     required this.engineName,
     this.errorMessage,
+    this.commandText,
   });
 
   final String transcript;
   final double confidence;
   final String engineName;
   final String? errorMessage;
+
+  /// Tamil or English wording for the command rules, when it differs from
+  /// [transcript]. Empty when the words must not be read as a command.
+  final String? commandText;
+
+  /// Text to run commands on. Show [transcript] to the person instead.
+  String get textForCommands => commandText ?? transcript;
 
   bool get isValid => errorMessage == null && transcript.trim().isNotEmpty;
 }
@@ -296,7 +305,23 @@ final class SttRouter {
     required bool cloudAiConsented,
     required bool isOnline,
     String locale = 'ta-IN',
+    bool preferCloud = false,
   }) async {
+    final cloud = cloudAiConsented && isOnline ? _cloudFallback : null;
+    final cloudFirst =
+        preferCloud && cloud != null && await cloud.isAvailable();
+    if (cloudFirst) {
+      final cloudRes = await cloud.transcribe(pcm16Mono16k, locale: locale);
+      if (cloudRes.isValid && cloudRes.confidence >= tauStt) {
+        return SttRouteOutcome(
+          result: cloudRes,
+          attempts: 1,
+          shouldOpenKeypad: false,
+          engineUsed: cloudRes.engineName,
+        );
+      }
+    }
+
     final engine = await _primaryLocal.isAvailable()
         ? _primaryLocal
         : (await _platformFallback.isAvailable()
@@ -308,7 +333,10 @@ final class SttRouter {
     // Initial attempt + 1 retry (`docs/17` §1: retry once, then keypad).
     for (var i = 0; i < 2; i += 1) {
       attempts += 1;
-      latest = await engine.transcribe(pcm16Mono16k, locale: locale);
+      latest = _withoutForeignCommands(
+        await engine.transcribe(pcm16Mono16k, locale: locale),
+        locale,
+      );
       if (latest.isValid && latest.confidence >= tauStt) {
         return SttRouteOutcome(
           result: latest,
@@ -319,12 +347,9 @@ final class SttRouter {
       }
     }
 
-    if (cloudAiConsented && isOnline && _cloudFallback != null) {
-      if (await _cloudFallback.isAvailable()) {
-        final cloudRes = await _cloudFallback.transcribe(
-          pcm16Mono16k,
-          locale: locale,
-        );
+    if (cloud != null && !cloudFirst) {
+      if (await cloud.isAvailable()) {
+        final cloudRes = await cloud.transcribe(pcm16Mono16k, locale: locale);
         if (cloudRes.isValid && cloudRes.confidence >= tauStt) {
           return SttRouteOutcome(
             result: cloudRes,
@@ -342,6 +367,20 @@ final class SttRouter {
       attempts: attempts,
       shouldOpenKeypad: true,
       engineUsed: latest.engineName,
+    );
+  }
+
+  /// On-device engines do not translate. Hindi, Malayalam, Kannada and Telugu
+  /// text stays readable, but the Tamil and English rules must not guess
+  /// numbers from it.
+  static SttResult _withoutForeignCommands(SttResult result, String locale) {
+    if (VoiceLanguage.fromLocaleTag(locale).hasCommandRules) return result;
+    return SttResult(
+      transcript: result.transcript,
+      confidence: result.confidence,
+      engineName: result.engineName,
+      errorMessage: result.errorMessage,
+      commandText: '',
     );
   }
 }

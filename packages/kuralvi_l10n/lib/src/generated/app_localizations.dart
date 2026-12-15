@@ -518,7 +518,7 @@ abstract class KuralviLocalizations {
   /// No description provided for @s04CloudAiCheckbox.
   ///
   /// In ta, this message translates to:
-  /// **'இணையம் இருக்கும்போது ஆன்லைன் AI (Groq / Lyzr) பயன்படுத்தவும்'**
+  /// **'இணையம் இருக்கும்போது ஆன்லைன் AI (Sarvam / Groq / Lyzr) பயன்படுத்தவும்'**
   String get s04CloudAiCheckbox;
 
   /// No description provided for @s04DeclineButton.
@@ -626,7 +626,7 @@ abstract class KuralviLocalizations {
   /// No description provided for @s07CloudAiToggle.
   ///
   /// In ta, this message translates to:
-  /// **'ஆன்லைன் AI சம்மதம் (Groq & Lyzr)'**
+  /// **'ஆன்லைன் AI சம்மதம் (Sarvam, Groq & Lyzr)'**
   String get s07CloudAiToggle;
 
   /// No description provided for @s07ChangePin.

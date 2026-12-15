@@ -64,12 +64,17 @@ class _L02VoiceIntakeScreenState extends ConsumerState<L02VoiceIntakeScreen> {
   bool get _isCloudMode {
     final hasCloud =
         ref.watch(cloudAiAvailableProvider) ||
-        ref.watch(aiGatewayProvider) != null;
+        ref.watch(aiGatewayProvider) != null ||
+        ref.watch(speechGatewayProvider) != null;
     return hasCloud &&
         ref.watch(onlineConnectivityProvider) &&
         !ref.watch(cloudAiBudgetExhaustedProvider) &&
         ref.watch(appSettingsProvider).cloudAiConsented;
   }
+
+  String get _cloudLabel => ref.watch(speechGatewayProvider) == null
+      ? 'Cloud (Groq)'
+      : 'Cloud (Sarvam)';
 
   void _closeScreen() {
     if (context.canPop()) {
@@ -129,14 +134,7 @@ class _L02VoiceIntakeScreenState extends ConsumerState<L02VoiceIntakeScreen> {
         _audioLevel = 0;
       });
 
-      final outcome = await ref
-          .read(sttRouterProvider)
-          .transcribeWithRetry(
-            pcm16Mono16k: capture.pcm16Mono16k,
-            cloudAiConsented: ref.read(appSettingsProvider).cloudAiConsented,
-            isOnline: ref.read(onlineConnectivityProvider),
-            locale: _isTamil ? 'ta-IN' : 'en-IN',
-          );
+      final outcome = await transcribeForUi(ref, capture.pcm16Mono16k);
       if (!mounted) return;
 
       final recognized = outcome.result.transcript.trim();
@@ -147,6 +145,7 @@ class _L02VoiceIntakeScreenState extends ConsumerState<L02VoiceIntakeScreen> {
 
       await _parseAndNavigate(
         recognized,
+        commandText: outcome.result.textForCommands,
         fromCloud: outcome.engineUsed.contains('cloud'),
       );
     } on Object catch (_) {
@@ -167,11 +166,15 @@ class _L02VoiceIntakeScreenState extends ConsumerState<L02VoiceIntakeScreen> {
       ? 'எண்ணிக்கையைப் பிடிக்க முடியவில்லை. மீண்டும் சொல்லுங்கள்.'
       : "I couldn't catch the quantity. Please say it again.";
 
+  /// [commandText] is the Tamil or English wording when another language was
+  /// spoken. The order keeps the person's own words.
   Future<void> _parseAndNavigate(
     String rawTranscript, {
+    String? commandText,
     bool fromCloud = false,
   }) async {
     final text = rawTranscript.trim();
+    final command = (commandText ?? text).trim();
     if (mounted) {
       setState(() {
         _transcript = text;
@@ -181,7 +184,7 @@ class _L02VoiceIntakeScreenState extends ConsumerState<L02VoiceIntakeScreen> {
       });
     }
 
-    if (text.isEmpty) {
+    if (command.isEmpty) {
       if (!mounted) return;
       setState(() {
         _orbState = VoiceOrbState.idle;
@@ -190,7 +193,7 @@ class _L02VoiceIntakeScreenState extends ConsumerState<L02VoiceIntakeScreen> {
       return;
     }
 
-    var res = _grammar.parse(text);
+    var res = _grammar.parse(command);
     var usedCloud = fromCloud;
     final cloudHook = ref.read(cloudNluHookProvider);
     final online =
@@ -203,7 +206,7 @@ class _L02VoiceIntakeScreenState extends ConsumerState<L02VoiceIntakeScreen> {
         online &&
         consented) {
       final cloudRes = await cloudHook.extract(
-        transcript: text,
+        transcript: command,
         expectedIntentHint: 'create_order',
       );
       if (cloudRes != null && cloudRes.slots.isNotEmpty) {
@@ -225,11 +228,11 @@ class _L02VoiceIntakeScreenState extends ConsumerState<L02VoiceIntakeScreen> {
     if (!mounted) return;
 
     final slots = res.slots;
-    final parsed = parseCodeMixedSlots(text);
+    final parsed = parseCodeMixedSlots(command);
     final source = usedCloud ? 'cloud' : 'voice';
 
     final rawProduct = slots['product'] as String?;
-    final lower = text.toLowerCase();
+    final lower = command.toLowerCase();
     final product =
         (rawProduct == null || rawProduct == 'Cloth Bag' || rawProduct == 'பை')
         ? ((lower.contains('சணல்') ||
@@ -554,7 +557,7 @@ class _L02VoiceIntakeScreenState extends ConsumerState<L02VoiceIntakeScreen> {
                     ),
                     const SizedBox(height: KuralviSpacing.s8),
                     Text(
-                      cloudOnline ? 'Cloud (Groq)' : 'On-device (offline)',
+                      cloudOnline ? _cloudLabel : 'On-device (offline)',
                       key: const Key('l02_stt_mode_status'),
                       textAlign: TextAlign.center,
                       style: KuralviTypography.caption.copyWith(

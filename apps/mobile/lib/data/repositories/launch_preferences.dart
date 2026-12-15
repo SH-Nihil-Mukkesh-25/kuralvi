@@ -108,6 +108,7 @@ final class PersistedAppSettings {
     this.textScaleFactor = 1.0,
     this.readHomeAloud = false,
     this.languageCode,
+    this.voiceLanguageCode,
   });
 
   factory PersistedAppSettings.fromJson(Map<String, Object?> json) =>
@@ -115,16 +116,21 @@ final class PersistedAppSettings {
         textScaleFactor: (json['textScaleFactor'] as num?)?.toDouble() ?? 1.0,
         readHomeAloud: (json['readHomeAloud'] as bool?) ?? false,
         languageCode: json['languageCode'] as String?,
+        voiceLanguageCode: json['voiceLanguageCode'] as String?,
       );
 
   final double textScaleFactor;
   final bool readHomeAloud;
   final String? languageCode;
 
+  /// Null means the voice follows the screen language.
+  final String? voiceLanguageCode;
+
   Map<String, Object?> toJson() => <String, Object?>{
     'textScaleFactor': textScaleFactor,
     'readHomeAloud': readHomeAloud,
     if (languageCode != null) 'languageCode': languageCode,
+    if (voiceLanguageCode != null) 'voiceLanguageCode': voiceLanguageCode,
   };
 }
 

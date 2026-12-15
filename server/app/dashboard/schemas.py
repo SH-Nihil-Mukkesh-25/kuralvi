@@ -17,6 +17,7 @@ class DashboardKpisOut(BaseModel):
     group_progress_pct: int
     total_earnings_month_paise: int
     pending_payments_paise: int
+    revenue_month_paise: int = 0
 
 
 class DashboardProgressRowOut(BaseModel):

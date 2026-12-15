@@ -883,13 +883,7 @@ class _AddMemberSheetState extends ConsumerState<_AddMemberSheet> {
       await recorder.dispose();
       _recorder = null;
       if (!mounted) return;
-      final outcome = await ref
-          .read(sttRouterProvider)
-          .transcribeWithRetry(
-            pcm16Mono16k: capture.pcm16Mono16k,
-            cloudAiConsented: ref.read(appSettingsProvider).cloudAiConsented,
-            isOnline: ref.read(onlineConnectivityProvider),
-          );
+      final outcome = await transcribeForUi(ref, capture.pcm16Mono16k);
       if (!mounted) return;
       final text = outcome.result.transcript.trim();
       if (text.isNotEmpty) {

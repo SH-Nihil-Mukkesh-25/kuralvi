@@ -7,6 +7,8 @@ import 'package:kuralvi_l10n/kuralvi_l10n.dart';
 import 'package:kuralvi_mobile/app/providers.dart';
 import 'package:kuralvi_mobile/app/shells.dart';
 import 'package:kuralvi_mobile/core/consent/consent_service.dart';
+import 'package:kuralvi_mobile/features/shared/cloud_voice_consent.dart';
+import 'package:kuralvi_mobile/widgets/voice_language_picker.dart';
 import 'package:kuralvi_ui/kuralvi_ui.dart';
 
 /// S07 — Settings, Sync status, PIN change, Cloud AI toggle & Mocks Disclosures
@@ -35,51 +37,8 @@ class _S07SettingsScreenState extends ConsumerState<S07SettingsScreen> {
   }
 
   Future<void> _toggleCloudAi(bool value) async {
-    final profile = ref.read(activeProfileProvider);
-    final consentSvc = ref.read(consentServiceProvider);
-    final db = ref.read(appDbProvider);
-    final writer = ref.read(opWriterProvider);
-    if (await db.getGroupById(profile.groupId) == null) {
-      await writer.createGroup(
-        id: profile.groupId,
-        profileId: profile.id,
-        name: profile.groupName,
-        village: 'Thondamuthur',
-        district: 'Coimbatore',
-        state: 'Tamil Nadu',
-        settingsJson: '{"fairness_cap_bps":1500,"dispute_window_seconds":120}',
-      );
-    }
-
-    if (value) {
-      await consentSvc.grantConsent(
-        actorProfileId: profile.id,
-        groupId: profile.groupId,
-        memberId: profile.id,
-        purpose: ConsentPurpose.cloudAi,
-        method: ConsentMethod.tap,
-        transcript: ConsentTexts.cloudAiTa,
-      );
-    } else {
-      final rows = await db.getConsentsForMember(
-        profile.id,
-        ConsentPurpose.cloudAi.wireName,
-      );
-      if (rows.isNotEmpty &&
-          rows.first.granted &&
-          rows.first.revokedAt == null) {
-        await consentSvc.revokeConsent(
-          actorProfileId: profile.id,
-          groupId: profile.groupId,
-          consentId: rows.first.id,
-        );
-      }
-    }
-
-    ref.read(appSettingsProvider.notifier).state = ref
-        .read(appSettingsProvider)
-        .copyWith(cloudAiConsented: value);
-    await _refreshPendingCount();
+    await setCloudAiConsent(ref, granted: value);
+    if (mounted) await _refreshPendingCount();
   }
 
   Future<void> _runSyncNow() async {
@@ -188,6 +147,10 @@ class _S07SettingsScreenState extends ConsumerState<S07SettingsScreen> {
                       ),
                     ],
                   ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: KuralviSpacing.s16),
+                  child: VoiceLanguagePicker(),
                 ),
                 SwitchListTile(
                   title: Text(l10n.s07SpeechSpeed),

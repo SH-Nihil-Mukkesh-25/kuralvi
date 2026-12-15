@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -34,9 +34,33 @@ class AiExplainOut(BaseModel):
     latency_ms: int
 
 
+SpeechLanguage = Literal["ta", "hi", "en", "ml", "kn", "te"]
+
+
 class SpeechSttOut(BaseModel):
     transcript: str
     confidence: float
+    provider: str
+    latency_ms: int
+    language: SpeechLanguage = "ta"
+    # Tamil or English wording for the phone's command rules; null when unavailable.
+    command_text: str | None = None
+
+
+class SpeechTtsIn(BaseModel):
+    text: str = Field(min_length=1, max_length=900)
+    source_language: Literal["ta", "en"] = "ta"
+    language: SpeechLanguage = "ta"
+    pace: float = Field(default=0.9, ge=0.5, le=2.0)
+    speaker_id: str | None = Field(default=None, max_length=64)
+
+
+class SpeechTtsOut(BaseModel):
+    audio_base64: str
+    mime_type: str
+    # What was really spoken: the source language when translation was not safe.
+    language: SpeechLanguage
+    spoken_text: str
     provider: str
     latency_ms: int
 

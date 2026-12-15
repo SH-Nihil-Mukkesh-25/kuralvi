@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     jwt_secret: str = "dev-insecure-jwt-secret"
     job_secret: str = "dev-insecure-job-secret"
 
-    # Groq (only cloud LLM/STT provider; server-side only)
+    # Groq (only cloud LLM provider, and STT fallback; server-side only)
     groq_api_key: str = ""
     groq_model_primary: str = "openai/gpt-oss-120b"
     groq_model_fallback: str = "llama-3.1-8b-instant"
@@ -25,6 +25,16 @@ class Settings(BaseSettings):
     ai_daily_request_budget_per_group: int = 200
     ai_daily_budget_paise: int = 500
     global_daily_model_limit: int = 1000
+
+    # Sarvam (speech in six languages; server-side only)
+    sarvam_api_key: str = ""
+    sarvam_base_url: str = "https://api.sarvam.ai"
+    sarvam_stt_model: str = "saaras:v4"
+    sarvam_tts_model: str = "bulbul:v3"
+    sarvam_tts_speaker: str = "kavitha"
+    sarvam_translate_model: str = "mayura:v1"
+    speech_daily_request_budget_per_group: int = 400
+    speech_daily_budget_paise: int = 2000
 
     # Lyzr (optional web coordinator, off by default)
     lyzr_enabled: bool = False

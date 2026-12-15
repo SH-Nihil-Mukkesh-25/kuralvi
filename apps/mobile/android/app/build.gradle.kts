@@ -28,9 +28,16 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Plain HTTP reaches a development server on this computer. Release
+        // builds need HTTPS unless -PkuralviAllowCleartext=true is passed.
+        manifestPlaceholders["usesCleartextTraffic"] =
+            (project.findProperty("kuralviAllowCleartext") as String?) ?: "false"
     }
 
     buildTypes {
+        debug {
+            manifestPlaceholders["usesCleartextTraffic"] = "true"
+        }
         release {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.

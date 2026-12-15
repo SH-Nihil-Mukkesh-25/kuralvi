@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kuralvi_api/kuralvi_api.dart';
 import 'package:kuralvi_domain/kuralvi_domain.dart';
+import 'package:kuralvi_mobile/app/server_providers.dart';
 import 'package:kuralvi_mobile/core/agent/monitor.dart';
 import 'package:kuralvi_mobile/core/agent/proposals.dart';
 import 'package:kuralvi_mobile/core/agent/tools.dart';
@@ -19,11 +20,15 @@ import 'package:kuralvi_mobile/core/sync/conflict_handler.dart';
 import 'package:kuralvi_mobile/core/voice/cloud_ai_adapters.dart';
 import 'package:kuralvi_mobile/core/voice/nlu/nlu_router.dart';
 import 'package:kuralvi_mobile/core/voice/recorder/voice_recorder.dart';
+import 'package:kuralvi_mobile/core/voice/sarvam_speech.dart';
 import 'package:kuralvi_mobile/core/voice/stt/stt_engine.dart';
 import 'package:kuralvi_mobile/core/voice/tts/tts_engine.dart';
+import 'package:kuralvi_mobile/core/voice/voice_language.dart';
 import 'package:kuralvi_mobile/data/models/models.dart';
 import 'package:kuralvi_mobile/data/repositories/repositories.dart';
 import 'package:kuralvi_ui/kuralvi_ui.dart';
+
+export 'package:kuralvi_mobile/app/server_providers.dart';
 
 final class ActiveProfile {
   const ActiveProfile({
@@ -85,6 +90,20 @@ final class AppSettingsState {
 }
 
 final localeProvider = StateProvider<Locale>((ref) => const Locale('ta'));
+
+/// Voice language the person picked. Null follows the screen language.
+final chosenVoiceLanguageProvider = StateProvider<VoiceLanguage?>(
+  (ref) => null,
+);
+
+/// Language the app listens to and speaks. Screen text stays Tamil or English.
+final voiceLanguageProvider = Provider<VoiceLanguage>((ref) {
+  final chosen = ref.watch(chosenVoiceLanguageProvider);
+  if (chosen != null) return chosen;
+  return ref.watch(localeProvider).languageCode == 'ta'
+      ? VoiceLanguage.tamil
+      : VoiceLanguage.english;
+});
 
 final activeProfileProvider = StateProvider<ActiveProfile>(
   (ref) =>
@@ -238,6 +257,13 @@ final cloudNluHookProvider = Provider<CloudNluHook?>((ref) {
 });
 
 final cloudSttEngineProvider = Provider<CloudSttEngine?>((ref) {
+  final speech = ref.watch(speechGatewayProvider);
+  if (speech != null) {
+    return buildSarvamSttEngine(
+      gateway: speech,
+      speakerId: () => ref.read(activeProfileProvider).id,
+    );
+  }
   final gateway = ref.watch(aiGatewayProvider);
   if (gateway == null) return null;
   return buildCloudSttEngine(
@@ -370,12 +396,46 @@ final phoneDialerProvider = Provider<Future<bool> Function(String phone)>((
   };
 });
 
+/// Changes the server refused since they were last shown to the person.
+final rejectedSyncCountProvider = StateProvider<int>((ref) => 0);
+
 final kuralviRepositoryProvider = Provider<KuralviRepository>((ref) {
+  final gateway = ref.watch(appSyncGatewayProvider);
+  if (gateway != null) return _syncedRepository(ref, gateway);
   return MockKuralviRepository(
     store: ref.watch(demoSnapshotStoreProvider),
     nowProvider: ref.watch(nowProvider),
   );
 });
+
+SyncedKuralviRepository _syncedRepository(Ref ref, AppSyncGateway gateway) {
+  DateTime now() => ref.read(nowProvider)();
+  return SyncedKuralviRepository(
+    local: MockKuralviRepository(
+      store: ref.watch(demoSnapshotStoreProvider),
+      nowProvider: now,
+    ),
+    gateway: gateway,
+    // Payments approved offline are settled first, while their ids are valid.
+    canSync: () =>
+        ref.read(onlineConnectivityProvider) &&
+        ref.read(queuedPaymentIdsProvider).isEmpty,
+    languageCode: () => ref.read(localeProvider).languageCode,
+    onChanged: () => ref.read(dataRevisionProvider.notifier).state += 1,
+    onRejected: (count) =>
+        ref.read(rejectedSyncCountProvider.notifier).state += count,
+    onSyncFinished: ({required succeeded}) {
+      ref.read(syncStateProvider.notifier).state = succeeded
+          ? SyncVisualState.synced
+          : SyncVisualState.savedLocally;
+      if (succeeded) {
+        ref.read(lastSyncedAtMsProvider.notifier).state = now()
+            .toUtc()
+            .millisecondsSinceEpoch;
+      }
+    },
+  );
+}
 
 final shgProvider = FutureProvider<Shg>((ref) {
   ref.watch(dataRevisionProvider);
@@ -459,7 +519,48 @@ final conflictHandlerProvider = Provider<InMemoryConflictHandler>((ref) {
   return handler;
 });
 
-final ttsEngineProvider = Provider<TtsEngine>((ref) => DeviceTtsEngine());
+final ttsEngineProvider = Provider<TtsEngine>((ref) {
+  final speech = ref.watch(speechGatewayProvider);
+  final device = DeviceTtsEngine();
+  if (speech == null) return device;
+  return SarvamTtsEngine(
+    gateway: speech,
+    device: device,
+    context: () => CloudSpeechContext(
+      isAllowed:
+          ref.read(onlineConnectivityProvider) &&
+          ref.read(appSettingsProvider).cloudAiConsented,
+      language: ref.read(voiceLanguageProvider),
+      speakerId: ref.read(activeProfileProvider).id,
+    ),
+  );
+});
+
+/// Turns a recording into text in the person's voice language. Sarvam comes
+/// first when the server is set up and cloud voice is allowed.
+Future<SttRouteOutcome> transcribeForUi(
+  WidgetRef ref,
+  Uint8List pcm16Mono16k,
+) => ref
+    .read(sttRouterProvider)
+    .transcribeWithRetry(
+      pcm16Mono16k: pcm16Mono16k,
+      cloudAiConsented: ref.read(appSettingsProvider).cloudAiConsented,
+      isOnline: ref.read(onlineConnectivityProvider),
+      locale: ref.read(voiceLanguageProvider).localeTag,
+      preferCloud: ref.read(speechGatewayProvider) != null,
+    );
+
+/// Tells the server about this person's cloud voice choice, so it accepts or
+/// refuses their recordings. Does nothing when the app runs offline only.
+Future<void> uploadCloudConsent(WidgetRef ref, {required bool granted}) async {
+  final repo = ref.read(kuralviRepositoryProvider);
+  if (repo is! SyncedKuralviRepository) return;
+  await repo.recordCloudConsent(
+    memberId: ref.read(activeProfileProvider).id,
+    granted: granted,
+  );
+}
 
 final notificationAdapterProvider = Provider<LocalNotificationAdapter>(
   (ref) => InMemoryNotificationAdapter(),
@@ -505,6 +606,12 @@ Future<int> performPendingSync(WidgetRef ref) async {
 
   ref.read(pendingSyncItemIdsProvider.notifier).state = const <String>{};
   ref.read(queuedPaymentIdsProvider.notifier).state = const <String>{};
+  if (repo is SyncedKuralviRepository && !await repo.sync()) {
+    // The server was not reached. Changes stay queued for the next attempt.
+    ref.read(syncStateProvider.notifier).state = SyncVisualState.savedLocally;
+    ref.read(dataRevisionProvider.notifier).state += 1;
+    return 0;
+  }
   if (syncedIds.isNotEmpty) {
     ref.read(recentlySyncedItemIdsProvider.notifier).state = {
       ...ref.read(recentlySyncedItemIdsProvider),

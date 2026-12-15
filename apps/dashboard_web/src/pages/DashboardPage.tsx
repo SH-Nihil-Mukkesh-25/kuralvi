@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   createColumnHelper,
   flexRender,
@@ -55,6 +55,7 @@ import { ProductThumbnail } from '../components/ProductThumbnail';
 import { StatusChip } from '../components/StatusChip';
 import { useApp } from '../context/AppContext';
 import { formatPaiseInr, formatTimeHms } from '../domain/money';
+import { memberPayouts } from '../domain/payouts';
 import { daysLeftLabel, formatDeadline, orderStatusKind, paiseToRupees } from '../domain/orderView';
 import { getTranslations } from '../i18n/translations';
 
@@ -152,6 +153,8 @@ function activityVisual(action: string, actorKind: string): {
   return { dot: '#156E44', bg: '#DCF4E7', fg: '#156E44', icon: 'check' };
 }
 
+const MAX_UNPAID_ROWS = 4;
+
 export function DashboardPage() {
   const { api, session, locale, isOnline, pollingIntervalMs } = useApp();
   const { openAi } = useOutletContext<ShellOutletContext>();
@@ -197,46 +200,52 @@ export function DashboardPage() {
     [ledgers],
   );
 
-  const primaryLedger = awaitingPayout[0] ?? ledgers?.items[0] ?? null;
+  const ledgersWithDues = useMemo(
+    () =>
+      (ledgers?.items ?? []).filter((l) => {
+        const paid = (l.payout_batch?.txns ?? [])
+          .filter((t) => t.status === 'done')
+          .reduce((sum, t) => sum + t.amount_paise, 0);
+        return l.total_net_paise > paid;
+      }),
+    [ledgers],
+  );
 
-  const { data: primaryOrderLedger } = useQuery({
-    queryKey: ['order-ledger', primaryLedger?.order_id],
-    queryFn: async () => {
-      try {
-        return await api.getOrderLedger(primaryLedger!.order_id);
-      } catch {
-        return null;
-      }
-    },
-    enabled: Boolean(session && primaryLedger),
+  const orderLedgers = useQueries({
+    queries: ledgersWithDues.map((l) => ({
+      queryKey: ['order-ledger', l.order_id],
+      queryFn: () => api.getOrderLedger(l.order_id),
+      enabled: Boolean(session),
+    })),
+    combine: (results) => results.map((res) => res.data),
   });
 
   const memberById = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
   const orderById = useMemo(() => new Map(orders.map((o) => [o.id, o])), [orders]);
 
-  const unpaidMemberRows = useMemo(() => {
-    if (!primaryLedger || !primaryOrderLedger) return [];
-    const paidIds = new Set(
-      (primaryLedger.payout_batch?.txns ?? [])
-        .filter((tx) => tx.status === 'done')
-        .map((tx) => tx.member_id),
-    );
-    const ord = orderById.get(primaryLedger.order_id);
-    const contextLabel = ord?.buyer_name ?? primaryLedger.product_name;
-    return primaryOrderLedger.lines
-      .filter((l) => l.member_id && !paidIds.has(l.member_id))
-      .slice(0, 4)
-      .map((l) => {
-        const m = memberById.get(l.member_id!);
-        return {
-          ledgerId: primaryLedger.ledger_id,
-          memberId: l.member_id!,
-          name: m ? (isTa ? m.display_name_ta : m.display_name) : l.member_id!,
-          amountPaise: l.amount_paise,
-          orderLabel: contextLabel,
-        };
-      });
-  }, [primaryLedger, primaryOrderLedger, memberById, orderById, isTa]);
+  const unpaidMemberRows = useMemo(
+    () =>
+      ledgersWithDues.flatMap((ledger, i) => {
+        const payouts = memberPayouts(
+          orderLedgers[i]?.lines ?? [],
+          ledger.payout_batch?.txns ?? [],
+        );
+        return [...payouts.values()]
+          .filter((p) => p.outstandingPaise > 0)
+          .map((p) => {
+            const m = memberById.get(p.memberId);
+            return {
+              ledgerId: ledger.ledger_id,
+              memberId: p.memberId,
+              name: m ? (isTa ? m.display_name_ta : m.display_name) : p.memberId,
+              amountPaise: p.outstandingPaise,
+              orderLabel: orderById.get(ledger.order_id)?.buyer_name ?? ledger.product_name,
+            };
+          });
+      }),
+    [ledgersWithDues, orderLedgers, memberById, orderById, isTa],
+  );
+  const unpaidMemberCount = new Set(unpaidMemberRows.map((r) => r.memberId)).size;
 
   const rows = useMemo(() => data?.production_progress ?? [], [data]);
   const [showAllRows, setShowAllRows] = useState(false);
@@ -490,7 +499,7 @@ export function DashboardPage() {
           label={t.w02.kpiPending}
           value={formatPaiseInr(kpis?.pending_payments_paise ?? 0)}
           valueColor="var(--money-pending)"
-          subline={`${unpaidMemberRows.length || awaitingPayout.length} pending · Ready for UPI`}
+          subline={`${unpaidMemberCount || awaitingPayout.length} pending · Ready for UPI`}
           icon={<Wallet className="h-6 w-6" aria-hidden="true" />}
           onClick={() => navigate('/finance')}
         />
@@ -499,8 +508,7 @@ export function DashboardPage() {
           tone="sage"
           label={t.w02.kpiEarnings}
           value={formatPaiseInr(kpis?.total_earnings_month_paise ?? 0)}
-          delta="+18%"
-          subline={`${orders.length} orders on record`}
+          subline={`Order revenue, last 30 days: ${formatPaiseInr(kpis?.revenue_month_paise ?? 0)}`}
           icon={<BarChart3 className="h-6 w-6" aria-hidden="true" />}
           onClick={() => navigate('/reports')}
         />
@@ -706,8 +714,8 @@ export function DashboardPage() {
               </thead>
               <tbody>
                 {unpaidMemberRows.length > 0 ? (
-                  unpaidMemberRows.map((row) => (
-                    <tr key={row.memberId}>
+                  unpaidMemberRows.slice(0, MAX_UNPAID_ROWS).map((row) => (
+                    <tr key={`${row.ledgerId}_${row.memberId}`}>
                       <td className="k-td-fluid">
                         <div className="flex min-w-0 items-center gap-2.5">
                           <MemberAvatar id={row.memberId} name={row.name} />

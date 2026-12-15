@@ -391,18 +391,11 @@ class _L03UnderstoodOrderScreenState
       _recorder = null;
       if (!mounted) return;
 
-      final outcome = await ref
-          .read(sttRouterProvider)
-          .transcribeWithRetry(
-            pcm16Mono16k: capture.pcm16Mono16k,
-            cloudAiConsented: ref.read(appSettingsProvider).cloudAiConsented,
-            isOnline: ref.read(onlineConnectivityProvider),
-            locale: _isTamil ? 'ta-IN' : 'en-IN',
-          );
+      final outcome = await transcribeForUi(ref, capture.pcm16Mono16k);
       if (!mounted) return;
 
       setState(() => _isListeningReply = false);
-      final action = parseL03VoiceReply(outcome.result.transcript);
+      final action = parseL03VoiceReply(outcome.result.textForCommands);
       switch (action) {
         case L03VoiceReplyAction.confirm:
           await _confirmOrder();
@@ -690,9 +683,7 @@ class _L03UnderstoodOrderScreenState
                               ),
                               bottomRight: Radius.circular(KuralviSpacing.s4),
                             ),
-                            border: Border.all(
-                              color: const Color(0xFFCBEAD5),
-                            ),
+                            border: Border.all(color: const Color(0xFFCBEAD5)),
                           ),
                           child: Text(
                             '“$displayTranscript”',
@@ -701,236 +692,241 @@ class _L03UnderstoodOrderScreenState
                         ),
                       ),
                     ),
-                const SizedBox(height: KuralviSpacing.s12),
+                    const SizedBox(height: KuralviSpacing.s12),
 
-                // 2. Assistant understanding card
-                SectionCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        isTa
-                            ? 'உங்கள் ஆர்டரைப் புரிந்துகொண்டேன்:'
-                            : 'I understood your order:',
-                        style: KuralviTypography.subtitle.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: KuralviSpacing.s8),
-                      _buildFieldRow(
-                        fieldKey: 'product',
-                        editButtonKey: 'l03_edit_product',
-                        icon: Icons.shopping_bag_outlined,
-                        tint: KuralviColors.tintPeach,
-                        label: isTa ? 'பொருள்' : 'Product',
-                        value: _product,
-                        rawEditValue: _product,
-                        isLowConfidence: _lowConfidenceFields.contains(
-                          'product',
-                        ),
-                      ),
-                      const Divider(height: 1, color: KuralviColors.border),
-                      _buildFieldRow(
-                        fieldKey: 'quantity',
-                        editButtonKey: 'l03_edit_quantity',
-                        icon: Icons.layers_outlined,
-                        tint: KuralviColors.tintMint,
-                        label: isTa ? 'எண்ணிக்கை' : 'Quantity',
-                        value: isTa ? '$_quantity பைகள்' : '$_quantity bags',
-                        rawEditValue: '$_quantity',
-                        isLowConfidence: _lowConfidenceFields.contains(
-                          'quantity',
-                        ),
-                        isNumeric: true,
-                        tabularFigures: true,
-                      ),
-                      const Divider(height: 1, color: KuralviColors.border),
-                      _buildFieldRow(
-                        fieldKey: 'deadline',
-                        editButtonKey: 'l03_edit_deadline',
-                        icon: Icons.calendar_today_outlined,
-                        tint: KuralviColors.tintPeach,
-                        label: isTa ? 'கடைசி நாள்' : 'Deadline',
-                        value: isTa
-                            ? '$_deadlineDays நாட்கள் (${_formatDate(deadlineDate)})'
-                            : '$_deadlineDays days (${_formatDate(deadlineDate)})',
-                        rawEditValue: '$_deadlineDays',
-                        isLowConfidence: _lowConfidenceFields.contains(
-                          'deadline_days',
-                        ),
-                        isNumeric: true,
-                        tabularFigures: true,
-                      ),
-                      const Divider(height: 1, color: KuralviColors.border),
-                      _buildFieldRow(
-                        fieldKey: 'rate',
-                        editButtonKey: 'l03_edit_rate',
-                        icon: Icons.currency_rupee_rounded,
-                        tint: KuralviColors.tintSand,
-                        label: isTa ? 'ஒரு பை கூலி' : 'Rate per bag',
-                        value: '₹$_ratePerUnit',
-                        caption: isTa
-                            ? 'மொத்த கூலி ₹${_formatIndianNumber(totalPayout)}'
-                            : 'Total payout ₹${_formatIndianNumber(totalPayout)}',
-                        rawEditValue: '$_ratePerUnit',
-                        isLowConfidence:
-                            _lowConfidenceFields.contains('member_rate') ||
-                            _lowConfidenceFields.contains('buyer_price'),
-                        isNumeric: true,
-                        tabularFigures: true,
-                      ),
-                      const Divider(height: 1, color: KuralviColors.border),
-                      _buildFieldRow(
-                        fieldKey: 'buyer',
-                        editButtonKey: 'l03_edit_buyer',
-                        icon: Icons.storefront_outlined,
-                        tint: KuralviColors.tintSky,
-                        label: isTa
-                            ? 'வாங்குபவர் (விருப்பம்)'
-                            : 'Buyer (optional)',
-                        value: _buyerName.isEmpty
-                            ? (isTa
-                                  ? 'சேர்க்க தட்டவும்'
-                                  : 'Optional — tap to add')
-                            : _buyerName,
-                        rawEditValue: _buyerName,
-                        isMutedValue: _buyerName.isEmpty,
-                        isLowConfidence: _lowConfidenceFields.contains('buyer'),
-                        onRowTap: () => _startInlineEdit('buyer', _buyerName),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: KuralviSpacing.s12),
-
-                // 3. Assistant question card (warm cream + speaker icon)
-                Container(
-                  key: const Key('l03_question_card'),
-                  padding: const EdgeInsets.all(KuralviSpacing.s16),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFFF7EA),
-                    borderRadius: BorderRadius.circular(
-                      KuralviSpacing.radiusCard,
-                    ),
-                    border: Border.all(color: const Color(0xFFF2DFC0)),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          isTa
-                              ? 'இந்த ஆர்டரை உருவாக்கி $memberCount உறுப்பினர்களுக்கு '
-                                    'வேலையைப் பரிந்துரைக்கவா?'
-                              : 'Shall I create this order and suggest work for '
-                                    '$memberCount members?',
-                          style: KuralviTypography.subtitle,
-                        ),
-                      ),
-                      const SizedBox(width: KuralviSpacing.s8),
-                      ReadAloudButton(
-                        key: const Key('l03_speak_summary_btn'),
-                        color: KuralviColors.primary,
-                        onPressed: () => unawaited(_speakSummary()),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: KuralviSpacing.s12),
-
-                // 4. Voice reply row
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: KuralviSpacing.s12,
-                    vertical: KuralviSpacing.s8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: KuralviColors.surface,
-                    borderRadius: BorderRadius.circular(
-                      KuralviSpacing.radiusCard,
-                    ),
-                    border: Border.all(color: KuralviColors.border),
-                  ),
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: KuralviSpacing.minTouchTarget,
-                        height: KuralviSpacing.minTouchTarget,
-                        child: Material(
-                          color: _isListeningReply
-                              ? KuralviColors.accent
-                              : KuralviColors.primaryLight,
-                          shape: const CircleBorder(),
-                          child: InkWell(
-                            key: const Key('l03_voice_reply_btn'),
-                            customBorder: const CircleBorder(),
-                            onTap: () => unawaited(_handleVoiceReplyTap()),
-                            child: Icon(
-                              _isListeningReply
-                                  ? Icons.graphic_eq_rounded
-                                  : Icons.mic_rounded,
-                              color: _isListeningReply
-                                  ? KuralviColors.onPrimary
-                                  : KuralviColors.primary,
+                    // 2. Assistant understanding card
+                    SectionCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            isTa
+                                ? 'உங்கள் ஆர்டரைப் புரிந்துகொண்டேன்:'
+                                : 'I understood your order:',
+                            style: KuralviTypography.subtitle.copyWith(
+                              fontWeight: FontWeight.w700,
                             ),
+                          ),
+                          const SizedBox(height: KuralviSpacing.s8),
+                          _buildFieldRow(
+                            fieldKey: 'product',
+                            editButtonKey: 'l03_edit_product',
+                            icon: Icons.shopping_bag_outlined,
+                            tint: KuralviColors.tintPeach,
+                            label: isTa ? 'பொருள்' : 'Product',
+                            value: _product,
+                            rawEditValue: _product,
+                            isLowConfidence: _lowConfidenceFields.contains(
+                              'product',
+                            ),
+                          ),
+                          const Divider(height: 1, color: KuralviColors.border),
+                          _buildFieldRow(
+                            fieldKey: 'quantity',
+                            editButtonKey: 'l03_edit_quantity',
+                            icon: Icons.layers_outlined,
+                            tint: KuralviColors.tintMint,
+                            label: isTa ? 'எண்ணிக்கை' : 'Quantity',
+                            value: isTa
+                                ? '$_quantity பைகள்'
+                                : '$_quantity bags',
+                            rawEditValue: '$_quantity',
+                            isLowConfidence: _lowConfidenceFields.contains(
+                              'quantity',
+                            ),
+                            isNumeric: true,
+                            tabularFigures: true,
+                          ),
+                          const Divider(height: 1, color: KuralviColors.border),
+                          _buildFieldRow(
+                            fieldKey: 'deadline',
+                            editButtonKey: 'l03_edit_deadline',
+                            icon: Icons.calendar_today_outlined,
+                            tint: KuralviColors.tintPeach,
+                            label: isTa ? 'கடைசி நாள்' : 'Deadline',
+                            value: isTa
+                                ? '$_deadlineDays நாட்கள் (${_formatDate(deadlineDate)})'
+                                : '$_deadlineDays days (${_formatDate(deadlineDate)})',
+                            rawEditValue: '$_deadlineDays',
+                            isLowConfidence: _lowConfidenceFields.contains(
+                              'deadline_days',
+                            ),
+                            isNumeric: true,
+                            tabularFigures: true,
+                          ),
+                          const Divider(height: 1, color: KuralviColors.border),
+                          _buildFieldRow(
+                            fieldKey: 'rate',
+                            editButtonKey: 'l03_edit_rate',
+                            icon: Icons.currency_rupee_rounded,
+                            tint: KuralviColors.tintSand,
+                            label: isTa ? 'ஒரு பை கூலி' : 'Rate per bag',
+                            value: '₹$_ratePerUnit',
+                            caption: isTa
+                                ? 'மொத்த கூலி ₹${_formatIndianNumber(totalPayout)}'
+                                : 'Total payout ₹${_formatIndianNumber(totalPayout)}',
+                            rawEditValue: '$_ratePerUnit',
+                            isLowConfidence:
+                                _lowConfidenceFields.contains('member_rate') ||
+                                _lowConfidenceFields.contains('buyer_price'),
+                            isNumeric: true,
+                            tabularFigures: true,
+                          ),
+                          const Divider(height: 1, color: KuralviColors.border),
+                          _buildFieldRow(
+                            fieldKey: 'buyer',
+                            editButtonKey: 'l03_edit_buyer',
+                            icon: Icons.storefront_outlined,
+                            tint: KuralviColors.tintSky,
+                            label: isTa
+                                ? 'வாங்குபவர் (விருப்பம்)'
+                                : 'Buyer (optional)',
+                            value: _buyerName.isEmpty
+                                ? (isTa
+                                      ? 'சேர்க்க தட்டவும்'
+                                      : 'Optional — tap to add')
+                                : _buyerName,
+                            rawEditValue: _buyerName,
+                            isMutedValue: _buyerName.isEmpty,
+                            isLowConfidence: _lowConfidenceFields.contains(
+                              'buyer',
+                            ),
+                            onRowTap: () =>
+                                _startInlineEdit('buyer', _buyerName),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: KuralviSpacing.s12),
+
+                    // 3. Assistant question card (warm cream + speaker icon)
+                    Container(
+                      key: const Key('l03_question_card'),
+                      padding: const EdgeInsets.all(KuralviSpacing.s16),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF7EA),
+                        borderRadius: BorderRadius.circular(
+                          KuralviSpacing.radiusCard,
+                        ),
+                        border: Border.all(color: const Color(0xFFF2DFC0)),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              isTa
+                                  ? 'இந்த ஆர்டரை உருவாக்கி $memberCount உறுப்பினர்களுக்கு '
+                                        'வேலையைப் பரிந்துரைக்கவா?'
+                                  : 'Shall I create this order and suggest work for '
+                                        '$memberCount members?',
+                              style: KuralviTypography.subtitle,
+                            ),
+                          ),
+                          const SizedBox(width: KuralviSpacing.s8),
+                          ReadAloudButton(
+                            key: const Key('l03_speak_summary_btn'),
+                            color: KuralviColors.primary,
+                            onPressed: () => unawaited(_speakSummary()),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: KuralviSpacing.s12),
+
+                    // 4. Voice reply row
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: KuralviSpacing.s12,
+                        vertical: KuralviSpacing.s8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: KuralviColors.surface,
+                        borderRadius: BorderRadius.circular(
+                          KuralviSpacing.radiusCard,
+                        ),
+                        border: Border.all(color: KuralviColors.border),
+                      ),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: KuralviSpacing.minTouchTarget,
+                            height: KuralviSpacing.minTouchTarget,
+                            child: Material(
+                              color: _isListeningReply
+                                  ? KuralviColors.accent
+                                  : KuralviColors.primaryLight,
+                              shape: const CircleBorder(),
+                              child: InkWell(
+                                key: const Key('l03_voice_reply_btn'),
+                                customBorder: const CircleBorder(),
+                                onTap: () => unawaited(_handleVoiceReplyTap()),
+                                child: Icon(
+                                  _isListeningReply
+                                      ? Icons.graphic_eq_rounded
+                                      : Icons.mic_rounded,
+                                  color: _isListeningReply
+                                      ? KuralviColors.onPrimary
+                                      : KuralviColors.primary,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: KuralviSpacing.s12),
+                          Expanded(
+                            child: Text(
+                              _voiceHint ??
+                                  (isTa
+                                      ? '"ஆமா" (உறுதி) அல்லது "இல்ல" (திருத்து) என்று பேசலாம்'
+                                      : 'Say "Yes" (ஆமா) to confirm or "No" (இல்ல) to edit'),
+                              style: KuralviTypography.caption,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: KuralviSpacing.s16),
+
+                    // 5. Action buttons
+                    PrimaryButton(
+                      key: const Key('l03_confirm_btn'),
+                      icon: Icons.check_rounded,
+                      label: isTa
+                          ? 'ஆம், உருவாக்கிப் பகிர்'
+                          : 'Yes, create and assign',
+                      isLoading: _isSubmitting,
+                      onPressed: _isSubmitting
+                          ? null
+                          : () => unawaited(_confirmOrder()),
+                    ),
+                    const SizedBox(height: KuralviSpacing.s12),
+                    SecondaryButton(
+                      key: const Key('l03_edit_details_btn'),
+                      icon: Icons.edit_outlined,
+                      label: isTa ? 'விவரங்களைத் திருத்து' : 'Edit details',
+                      onPressed: _isSubmitting
+                          ? null
+                          : () => unawaited(_openEditDetailsSheet()),
+                    ),
+                    const SizedBox(height: KuralviSpacing.s8),
+                    Center(
+                      child: TextButton(
+                        key: const Key('l03_save_draft_btn'),
+                        onPressed: _isSubmitting
+                            ? null
+                            : () => unawaited(_saveAsDraft()),
+                        child: Text(
+                          isTa ? 'வரைவாகச் சேமி' : 'Save as draft',
+                          style: KuralviTypography.label.copyWith(
+                            color: KuralviColors.primary,
                           ),
                         ),
                       ),
-                      const SizedBox(width: KuralviSpacing.s12),
-                      Expanded(
-                        child: Text(
-                          _voiceHint ??
-                              (isTa
-                                  ? '"ஆமா" (உறுதி) அல்லது "இல்ல" (திருத்து) என்று பேசலாம்'
-                                  : 'Say "Yes" (ஆமா) to confirm or "No" (இல்ல) to edit'),
-                          style: KuralviTypography.caption,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: KuralviSpacing.s16),
-
-                // 5. Action buttons
-                PrimaryButton(
-                  key: const Key('l03_confirm_btn'),
-                  icon: Icons.check_rounded,
-                  label: isTa
-                      ? 'ஆம், உருவாக்கிப் பகிர்'
-                      : 'Yes, create and assign',
-                  isLoading: _isSubmitting,
-                  onPressed: _isSubmitting
-                      ? null
-                      : () => unawaited(_confirmOrder()),
-                ),
-                const SizedBox(height: KuralviSpacing.s12),
-                SecondaryButton(
-                  key: const Key('l03_edit_details_btn'),
-                  icon: Icons.edit_outlined,
-                  label: isTa ? 'விவரங்களைத் திருத்து' : 'Edit details',
-                  onPressed: _isSubmitting
-                      ? null
-                      : () => unawaited(_openEditDetailsSheet()),
-                ),
-                const SizedBox(height: KuralviSpacing.s8),
-                Center(
-                  child: TextButton(
-                    key: const Key('l03_save_draft_btn'),
-                    onPressed: _isSubmitting
-                        ? null
-                        : () => unawaited(_saveAsDraft()),
-                    child: Text(
-                      isTa ? 'வரைவாகச் சேமி' : 'Save as draft',
-                      style: KuralviTypography.label.copyWith(
-                        color: KuralviColors.primary,
-                      ),
                     ),
-                  ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
-      ),
         ),
       ),
     );

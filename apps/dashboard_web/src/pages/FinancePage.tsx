@@ -18,12 +18,11 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ApiError,
   type DashboardLedgerItemDto,
-  type PayoutTxnDto,
   type UpiApp,
 } from '../api/types';
 import { KpiTile } from '../components/KpiTile';
@@ -33,6 +32,7 @@ import { PageHeader } from '../components/PageHeader';
 import { ProductThumbnail } from '../components/ProductThumbnail';
 import { StatusChip } from '../components/StatusChip';
 import { useApp } from '../context/AppContext';
+import { memberPayouts, totalOutstandingPaise } from '../domain/payouts';
 import { formatPaiseInr } from '../domain/money';
 import { daysLeftLabel, formatDeadline } from '../domain/orderView';
 import { getTranslations } from '../i18n/translations';
@@ -178,13 +178,9 @@ export function FinancePage() {
   const memberById = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
   const order = orders.find((o) => o.id === item?.order_id);
 
-  const txnByMember = useMemo(() => {
-    const map = new Map<string, PayoutTxnDto>();
-    for (const txn of item?.payout_batch?.txns ?? []) map.set(txn.member_id, txn);
-    return map;
-  }, [item]);
-
   const lines = useMemo(() => orderLedger?.lines.filter((l) => l.member_id) ?? [], [orderLedger]);
+
+  const payouts = useMemo(() => memberPayouts(lines, item?.payout_batch?.txns ?? []), [lines, item]);
 
   const allTxns = useMemo(
     () =>
@@ -212,6 +208,9 @@ export function FinancePage() {
   }, [members, allTxns]);
 
   const payParam = searchParams.get('pay');
+  // The router clears ?pay= in a transition. Setting state again before that commits
+  // would restart the transition for ever, so each link is handled once.
+  const handledPayParam = useRef<string | null>(null);
 
   // Auto-open Pay via UPI panel from ?pay=:memberId or first pending member on load
   useEffect(() => {
@@ -223,16 +222,17 @@ export function FinancePage() {
     const slugOf = (id: string) =>
       (memberById.get(id)?.display_name ?? id).toLowerCase().replace(/[^a-z0-9]/g, '');
 
-    if (payParam) {
+    if (payParam && handledPayParam.current !== payParam) {
       const requested = lines.find((l) => l.member_id === payParam);
-      if (requested && requested.member_id) {
+      if (requested?.member_id && (payouts.get(requested.member_id)?.outstandingPaise ?? 0) > 0) {
         setUpiDismissed(false);
         setUpiTarget({
           memberId: requested.member_id,
           label: formatMember(requested.member_id),
           upiHint: `${slugOf(requested.member_id)}***@upi`,
-          amountPaise: requested.amount_paise,
+          amountPaise: payouts.get(requested.member_id)?.outstandingPaise ?? 0,
         });
+        handledPayParam.current = payParam;
         const next = new URLSearchParams(searchParams);
         next.delete('pay');
         setSearchParams(next, { replace: true });
@@ -241,17 +241,17 @@ export function FinancePage() {
     }
 
     if (!upiTarget && !upiDismissed) {
-      const firstUnpaid = lines.find((l) => l.member_id && txnByMember.get(l.member_id)?.status !== 'done');
-      if (firstUnpaid && firstUnpaid.member_id) {
+      const firstUnpaid = [...payouts.values()].find((p) => p.outstandingPaise > 0);
+      if (firstUnpaid) {
         setUpiTarget({
-          memberId: firstUnpaid.member_id,
-          label: formatMember(firstUnpaid.member_id),
-          upiHint: `${slugOf(firstUnpaid.member_id)}***@upi`,
-          amountPaise: firstUnpaid.amount_paise,
+          memberId: firstUnpaid.memberId,
+          label: formatMember(firstUnpaid.memberId),
+          upiHint: `${slugOf(firstUnpaid.memberId)}***@upi`,
+          amountPaise: firstUnpaid.outstandingPaise,
         });
       }
     }
-  }, [lines, memberById, payParam, paySuccess, searchParams, setSearchParams, txnByMember, upiDismissed, upiTarget]);
+  }, [lines, memberById, payParam, paySuccess, searchParams, setSearchParams, payouts, upiDismissed, upiTarget]);
 
   if (isLoading) {
     return (
@@ -292,14 +292,9 @@ export function FinancePage() {
     return `${m.display_name_ta} (${m.display_name})`;
   };
 
-  const paidOnLedgerPaise = lines.reduce(
-    (sum, l) => (txnByMember.get(l.member_id!)?.status === 'done' ? sum + l.amount_paise : sum),
-    0,
-  );
-  const pendingPaise = lines.reduce(
-    (sum, l) => (txnByMember.get(l.member_id!)?.status === 'done' ? sum : sum + l.amount_paise),
-    0,
-  );
+  const isPaid = (memberId: string) => (payouts.get(memberId)?.outstandingPaise ?? 0) === 0;
+  const pendingPaise = totalOutstandingPaise(payouts);
+  const paidOnLedgerPaise = [...payouts.values()].reduce((sum, p) => sum + p.paidPaise, 0);
 
   function openMemberUpi(memberId: string, amountPaise: number) {
     const m = memberById.get(memberId);
@@ -316,7 +311,7 @@ export function FinancePage() {
   }
 
   function openBatchUpi() {
-    const unpaidCount = lines.filter((l) => txnByMember.get(l.member_id!)?.status !== 'done').length;
+    const unpaidCount = [...payouts.values()].filter((p) => p.outstandingPaise > 0).length;
     setUpiDismissed(false);
     setPaySuccess(null);
     setPayError(null);
@@ -344,7 +339,7 @@ export function FinancePage() {
         upiApp,
       });
       const paidTxn = upiTarget.memberId
-        ? batch.txns.find((x) => x.member_id === upiTarget.memberId)
+        ? batch.txns.filter((x) => x.member_id === upiTarget.memberId).at(-1)
         : batch.txns[batch.txns.length - 1];
       setPaySuccess({
         label: upiTarget.label,
@@ -375,7 +370,7 @@ export function FinancePage() {
     downloadCsv('kuralvi_member_payments.csv', [
       'member,units,rate_inr,amount_inr,status',
       ...lines.map((l) => {
-        const paid = txnByMember.get(l.member_id!)?.status === 'done';
+        const paid = isPaid(l.member_id!);
         return `${memberName(l.member_id!)},${l.units ?? ''},${Math.trunc((l.rate_paise ?? 0) / 100)},${Math.trunc(l.amount_paise / 100)},${paid ? 'Paid' : 'Pending'}`;
       }),
     ]);
@@ -391,7 +386,7 @@ export function FinancePage() {
   }
 
   const drawerOpen = Boolean(upiTarget || paySuccess);
-  const unpaidLines = lines.filter((l) => l.member_id && txnByMember.get(l.member_id)?.status !== 'done');
+  const unpaidLines = lines.filter((l) => l.member_id && !isPaid(l.member_id));
   const allUnpaidSelected =
     unpaidLines.length > 0 && unpaidLines.every((l) => selectedMemberIds.includes(l.member_id!));
 
@@ -560,8 +555,10 @@ export function FinancePage() {
                   </thead>
                   <tbody>
                     {lines.map((l) => {
-                      const txn = txnByMember.get(l.member_id!);
-                      const paid = txn?.status === 'done';
+                      const payout = payouts.get(l.member_id!);
+                      const txn = payout?.lastPaidTxn;
+                      const owedPaise = payout?.outstandingPaise ?? 0;
+                      const paid = owedPaise === 0;
                       const mName = memberName(l.member_id!);
                       const checked = paid || selectedMemberIds.includes(l.member_id!);
                       return (
@@ -599,7 +596,7 @@ export function FinancePage() {
                           {!drawerOpen && (
                             <td className="text-right">{l.rate_paise != null ? formatPaiseInr(l.rate_paise) : '—'}</td>
                           )}
-                          <td className="font-display text-right font-bold whitespace-nowrap">{formatPaiseInr(l.amount_paise)}</td>
+                          <td className="font-display text-right font-bold whitespace-nowrap">{formatPaiseInr(paid ? l.amount_paise : owedPaise)}</td>
                           {!drawerOpen && (
                             <td>
                               <StatusChip kind={paid ? 'paidSimulated' : 'pending'} label={paid ? 'Paid' : 'Pending'} />
@@ -628,7 +625,7 @@ export function FinancePage() {
                                 type="button"
                                 data-testid={`w06-pay-member-${l.member_id}`}
                                 disabled={!isOnline}
-                                onClick={() => openMemberUpi(l.member_id!, l.amount_paise)}
+                                onClick={() => openMemberUpi(l.member_id!, owedPaise)}
                                 className="k-btn k-btn-primary k-btn-sm"
                               >
                                 <Zap className="h-3.5 w-3.5" aria-hidden="true" />

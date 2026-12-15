@@ -228,11 +228,15 @@ void main() {
       await db.close();
     });
 
-    test('cloud_ai consent text names Groq and Lyzr and data minimisation', () {
+    test('cloud_ai consent text names each provider and what is sent', () {
       expect(ConsentTexts.cloudAiEn, contains('Groq'));
       expect(ConsentTexts.cloudAiEn, contains('Lyzr'));
       expect(ConsentTexts.cloudAiTa, contains('Groq'));
       expect(ConsentTexts.cloudAiTa, contains('Lyzr'));
+      expect(ConsentTexts.cloudAiEn, contains('Sarvam'));
+      expect(ConsentTexts.cloudAiTa, contains('Sarvam'));
+      expect(ConsentTexts.cloudAiEn, contains('voice recordings'));
+      expect(ConsentTexts.cloudAiTa, contains('குரல் பதிவு'));
     });
 
     test('grant, revoke, and assisted-consent witness validation', () async {

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from datetime import UTC, date, datetime
+from typing import Any
 
 from fastapi import status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.deps import CurrentUser
@@ -41,6 +43,7 @@ from app.domain.allocation import MemberCapacity, propose_allocation
 from app.domain.forecast import MemberProgress, forecast_order
 from app.domain.money import Err
 from app.errors import AppError
+from app.ledger.server_ledger import load_member_balances, refresh_server_ledger
 from app.ledger.service import append_server_audit_log
 from app.models import (
     AllocationLine,
@@ -55,14 +58,54 @@ from app.models import (
     Member,
     OpsApplied,
     Order,
-    PayoutBatch,
     ProgressEntry,
     Proposal,
     SyncChange,
 )
 from app.sync.service import serialize_row
 
-ACTIVE_ORDER_STATUSES = {"draft", "confirmed", "allocated", "inProgress", "delayed", "ready"}
+# Drafts are not active work: the phone lists them on their own tab.
+ACTIVE_ORDER_STATUSES = {"confirmed", "allocated", "inProgress", "delayed", "ready"}
+COMPLETED_ORDER_STATUSES = {"completed", "delivered", "paid"}
+REVENUE_WINDOW_MS = 30 * 86_400_000
+FIRST_ORDER_NUMBER = 101
+_ORDER_NUMBER_RE = re.compile(r"^ORD-(\d+)$")
+
+
+def load_costing_snapshot(order: Order) -> dict[str, Any]:
+    """Order extras that have no column of their own (materials, unit, notes, completion)."""
+    try:
+        snap = json.loads(order.costing_snapshot_json or "{}")
+    except json.JSONDecodeError:
+        return {}
+    return snap if isinstance(snap, dict) else {}
+
+
+def dump_costing_snapshot(snap: dict[str, Any]) -> str:
+    return json.dumps(snap, separators=(",", ":"), sort_keys=True)
+
+
+def order_completed_at_ms(order: Order) -> int:
+    return int(load_costing_snapshot(order).get("completed_at", order.updated_at))
+
+
+def set_order_status(order: Order, new_status: str, *, now_ms: int) -> None:
+    """Change status and remember when the order was first completed."""
+    if new_status in COMPLETED_ORDER_STATUSES:
+        snap = load_costing_snapshot(order)
+        if "completed_at" not in snap:
+            order.costing_snapshot_json = dump_costing_snapshot({**snap, "completed_at": now_ms})
+    order.status = new_status
+
+
+def next_order_id(existing_ids: list[str]) -> str:
+    """Next `ORD-NNNN`, the same highest-plus-one rule the phone uses offline."""
+    numbers = [
+        int(match.group(1))
+        for match in (_ORDER_NUMBER_RE.match(oid) for oid in existing_ids)
+        if match is not None
+    ]
+    return f"ORD-{max([FIRST_ORDER_NUMBER - 1, *numbers]) + 1:04d}"
 
 
 def _member_map(members: list[Member]) -> dict[str, Member]:
@@ -286,19 +329,15 @@ async def build_dashboard_summary(
         .scalars()
         .all()
     )
-    batches = list(
-        (
-            await db.execute(
-                select(PayoutBatch).where(PayoutBatch.group_id == user.group_id)
-            )
-        )
-        .scalars()
-        .all()
-    )
-    paid_ledger_ids = {b.ledger_id for b in batches if b.status == "done"}
     total_earnings_month_paise = sum(ln.total_net_paise for ln in ledgers)
     pending_payments_paise = sum(
-        ln.total_net_paise for ln in ledgers if ln.id not in paid_ledger_ids
+        b.outstanding_paise for b in await load_member_balances(db, group_id=user.group_id)
+    )
+    revenue_month_paise = sum(
+        o.order_value_paise
+        for o in orders
+        if o.status in COMPLETED_ORDER_STATUSES
+        and order_completed_at_ms(o) >= now_ms - REVENUE_WINDOW_MS
     )
 
     audits = list(
@@ -384,6 +423,7 @@ async def build_dashboard_summary(
             group_progress_pct=group_progress_pct,
             total_earnings_month_paise=total_earnings_month_paise,
             pending_payments_paise=pending_payments_paise,
+            revenue_month_paise=revenue_month_paise,
         ),
         production_progress=progress_rows,
         recent_activity=[_serialize_activity(a, members_by_id) for a in audits],
@@ -916,15 +956,13 @@ async def create_dashboard_order(
     existing_orders = list(
         (
             await db.execute(
-                select(Order.id).where(Order.group_id == user.group_id)
+                select(Order.id)  # ids are unique across every group
             )
         )
         .scalars()
         .all()
     )
-    order_id = f"ORD-{len(existing_orders) + 109:04d}"
-    while order_id in existing_orders:
-        order_id = f"ORD-{uuid.uuid4().hex[:6].upper()}"
+    order_id = next_order_id(existing_orders)
 
     product_en = payload.product_name.strip()
     product_ta = payload.product_name_ta.strip() or product_en
@@ -1107,7 +1145,7 @@ async def update_dashboard_order(
 
     before_status = order_row.status
     if payload.status is not None:
-        order_row.status = payload.status.strip()
+        set_order_status(order_row, payload.status.strip(), now_ms=now_ms)
     if payload.buyer_name is not None:
         order_row.buyer_name = payload.buyer_name.strip()
     if payload.deadline is not None:
@@ -1269,6 +1307,8 @@ async def record_dashboard_progress(
     order_id: str,
     payload: RecordProgressIn,
     now_ms: int,
+    channel: str = "web_leader",
+    reported_at_ms: int | None = None,
 ) -> DashboardOrderDetailOut:
     order_row = (
         await db.execute(
@@ -1287,7 +1327,9 @@ async def record_dashboard_progress(
             status_code=status.HTTP_404_NOT_FOUND,
         )
 
-    work_date = (payload.work_date or datetime.now(tz=UTC).date().isoformat()).strip()
+    entry_at_ms = min(now_ms, reported_at_ms) if reported_at_ms is not None else now_ms
+    entry_date = datetime.fromtimestamp(entry_at_ms / 1000, tz=UTC).date().isoformat()
+    work_date = (payload.work_date or entry_date).strip()
     entry = ProgressEntry(
         id=f"prg_{uuid.uuid4().hex[:16]}",
         group_id=user.group_id,
@@ -1296,12 +1338,12 @@ async def record_dashboard_progress(
         work_date=work_date,
         units=payload.units,
         accepted_units=payload.units,
-        channel="web_leader",
+        channel=channel,
         transcript=payload.notes,
         stt_confidence_bps=None,
         reported_by_profile_id=user.profile_id,
         version=1,
-        created_at=now_ms,
+        created_at=entry_at_ms,
         updated_at=now_ms,
         deleted_at=None,
         origin_device_id=user.device_id,
@@ -1322,6 +1364,23 @@ async def record_dashboard_progress(
         order_row.status = "inProgress"
         order_row.version += 1
         order_row.updated_at = now_ms
+    await db.flush()
+    total_done = (
+        await db.execute(
+            select(func.coalesce(func.sum(ProgressEntry.units), 0)).where(
+                ProgressEntry.group_id == user.group_id,
+                ProgressEntry.order_id == order_id,
+                ProgressEntry.deleted_at.is_(None),
+            )
+        )
+    ).scalar_one()
+    if int(total_done) >= order_row.quantity and (
+        order_row.status not in COMPLETED_ORDER_STATUSES
+    ):
+        set_order_status(order_row, "completed", now_ms=now_ms)
+        order_row.version += 1
+        order_row.updated_at = now_ms
+    await refresh_server_ledger(db, order=order_row, now_ms=now_ms)
 
     await append_server_audit_log(
         db,
@@ -1333,7 +1392,12 @@ async def record_dashboard_progress(
         entity="order",
         entity_id=order_id,
         before_data=None,
-        after_data={"member_id": payload.member_id, "units": payload.units, "work_date": work_date},
+        after_data={
+            "member_id": payload.member_id,
+            "order_id": order_id,
+            "units": payload.units,
+            "work_date": work_date,
+        },
         device_id=user.device_id,
     )
     await db.commit()

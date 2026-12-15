@@ -221,7 +221,7 @@ class KuralviLocalizationsTa extends KuralviLocalizations {
 
   @override
   String get s04CloudAiCheckbox =>
-      'இணையம் இருக்கும்போது ஆன்லைன் AI (Groq / Lyzr) பயன்படுத்தவும்';
+      'இணையம் இருக்கும்போது ஆன்லைன் AI (Sarvam / Groq / Lyzr) பயன்படுத்தவும்';
 
   @override
   String get s04DeclineButton => '✗ வேண்டாம்';
@@ -276,7 +276,7 @@ class KuralviLocalizationsTa extends KuralviLocalizations {
   String get s07TextSize => 'எழுத்து அளவு';
 
   @override
-  String get s07CloudAiToggle => 'ஆன்லைன் AI சம்மதம் (Groq & Lyzr)';
+  String get s07CloudAiToggle => 'ஆன்லைன் AI சம்மதம் (Sarvam, Groq & Lyzr)';
 
   @override
   String get s07ChangePin => 'PIN மாற்றவும்';

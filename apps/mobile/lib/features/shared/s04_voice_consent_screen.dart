@@ -107,6 +107,9 @@ class _S04VoiceConsentScreenState extends ConsumerState<S04VoiceConsentScreen> {
       ref.read(appSettingsProvider.notifier).state = ref
           .read(appSettingsProvider)
           .copyWith(cloudAiConsented: _cloudAiChecked);
+      if (_cloudAiChecked) {
+        unawaited(uploadCloudConsent(ref, granted: true));
+      }
       if (!mounted) return;
       context.go('/s05');
     } finally {

@@ -3,6 +3,9 @@ package dev.kuralvi.kuralvi_mobile
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.MediaDataSource
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Bundle
 import android.speech.RecognitionListener
@@ -15,6 +18,8 @@ import java.util.Locale
 
 class MainActivity : FlutterActivity() {
     private var activeRecognizer: SpeechRecognizer? = null
+    private var activePlayer: MediaPlayer? = null
+    private var activePlayResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -70,6 +75,27 @@ class MainActivity : FlutterActivity() {
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
+            "kuralvi/audio_player",
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "play" -> {
+                    val bytes = call.argument<ByteArray>("bytes")
+                    if (bytes == null || bytes.isEmpty()) {
+                        result.error("NO_AUDIO", "No audio to play.", null)
+                    } else {
+                        playClip(bytes, result)
+                    }
+                }
+                "stop" -> {
+                    finishPlayback()
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
             "kuralvi/dialer",
         ).setMethodCallHandler { call, result ->
             when (call.method) {
@@ -94,6 +120,51 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    /** Plays a clip from memory; [result] completes when it ends or is stopped. */
+    private fun playClip(bytes: ByteArray, result: MethodChannel.Result) {
+        finishPlayback()
+        val player = MediaPlayer()
+        activePlayer = player
+        activePlayResult = result
+        try {
+            player.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+            )
+            player.setDataSource(ByteArrayDataSource(bytes))
+            player.setOnPreparedListener { it.start() }
+            player.setOnCompletionListener { finishPlayback() }
+            player.setOnErrorListener { _, what, extra ->
+                finishPlayback("PLAYBACK_FAILED", "MediaPlayer error $what/$extra")
+                true
+            }
+            player.prepareAsync()
+        } catch (e: Exception) {
+            finishPlayback("PLAYBACK_FAILED", e.message)
+        }
+    }
+
+    /** Answers the waiting Dart call exactly once and frees the player. */
+    private fun finishPlayback(errorCode: String? = null, message: String? = null) {
+        val player = activePlayer
+        val result = activePlayResult
+        activePlayer = null
+        activePlayResult = null
+        player?.release()
+        if (errorCode == null) {
+            result?.success(null)
+        } else {
+            result?.error(errorCode, message, null)
+        }
+    }
+
+    override fun onDestroy() {
+        finishPlayback()
+        super.onDestroy()
     }
 
     private fun startRecognition(
@@ -163,4 +234,17 @@ class MainActivity : FlutterActivity() {
         }
         recognizer.startListening(intent)
     }
+}
+
+private class ByteArrayDataSource(private val bytes: ByteArray) : MediaDataSource() {
+    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+        if (position >= bytes.size) return -1
+        val count = minOf(size, bytes.size - position.toInt())
+        System.arraycopy(bytes, position.toInt(), buffer, offset, count)
+        return count
+    }
+
+    override fun getSize(): Long = bytes.size.toLong()
+
+    override fun close() = Unit
 }

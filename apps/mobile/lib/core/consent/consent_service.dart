@@ -32,16 +32,17 @@ abstract final class ConsentTexts {
       'We do not keep your raw voice.';
 
   static const String cloudAiTa =
-      'இணையம் இருக்கும்போது கடினமான வாக்கியங்களைப் புரிந்துகொள்ள Groq '
-      '(அமெரிக்கா) மற்றும் இணைய ஒருங்கிணைப்பாளர் உரையாடலுக்கு Lyzr (விருப்பம்) '
-      'பயன்படுத்தப்படலாம். ஆர்டர் எண்கள் மற்றும் முதல் பெயர்கள் மட்டுமே '
-      'அனுப்பப்படும்; தொலைபேசி எண்கள் அல்லது பண முடிவுகள் அனுப்பப்படாது.';
+      'இணையம் இருக்கும்போது, உங்கள் குரல் பதிவும் செயலி வாசிக்கும் சொற்களும் '
+      'Sarvam AI (இந்தியா) நிறுவனத்திற்கு அனுப்பப்படும். அவற்றில் பெயர்களும் '
+      'பணத் தொகைகளும் இருக்கலாம். Sarvam கிடைக்காவிட்டால் குரல் பதிவு Groq '
+      '(அமெரிக்கா) நிறுவனத்திற்குச் செல்லலாம். இணையதள உரையாடலுக்கு Lyzr '
+      '(விருப்பம்) பயன்படலாம். AI ஒருபோதும் பண முடிவு எடுக்காது.';
 
   static const String cloudAiEn =
-      'When online, hard-to-understand speech text may be sent to Groq, and '
-      'optional dashboard chat may use Lyzr. Only transcript text, IDs, and '
-      'first names are shared — never phone numbers, raw audio, or money '
-      'decisions.';
+      'When online, your voice recordings and the words the app reads aloud '
+      'are sent to Sarvam AI (India). They can include names and money '
+      'amounts. If Sarvam is not available, a recording may go to Groq (USA). '
+      'Optional dashboard chat may use Lyzr. AI never makes money decisions.';
 }
 
 /// Purpose-specific DPDP consent management (`docs/04`, `docs/16` §3).

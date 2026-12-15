@@ -8,8 +8,14 @@ import 'package:kuralvi_domain/kuralvi_domain.dart';
 import 'package:kuralvi_l10n/kuralvi_l10n.dart';
 import 'package:kuralvi_mobile/app/providers.dart';
 import 'package:kuralvi_mobile/app/router.dart';
+import 'package:kuralvi_mobile/core/demo/demo_db_seed.dart';
+import 'package:kuralvi_mobile/core/demo/demo_scenario_generator.dart';
+import 'package:kuralvi_mobile/core/voice/voice_language.dart';
 import 'package:kuralvi_mobile/data/repositories/repositories.dart';
 import 'package:kuralvi_ui/kuralvi_ui.dart';
+
+/// How often an open app looks for changes made on the website.
+const Duration _syncInterval = Duration(seconds: 10);
 
 class KuralviMobileApp extends ConsumerStatefulWidget {
   const KuralviMobileApp({this.initialLocation = '/s01', super.key});
@@ -25,7 +31,10 @@ class _KuralviMobileAppState extends ConsumerState<KuralviMobileApp>
   late final GoRouter _router;
   Timer? _recentSyncTimer;
   Timer? _topToastTimer;
+  Timer? _syncTimer;
+  bool _syncPaused = false;
   String? _topToastText;
+  bool _topToastIsProblem = false;
 
   @override
   void initState() {
@@ -39,10 +48,61 @@ class _KuralviMobileAppState extends ConsumerState<KuralviMobileApp>
       if (!mounted) return;
       unawaited(repo.getShg().then<void>((_) {}, onError: (_) {}));
       unawaited(_restoreAppSettings(settingsStore));
+      if (repo is SyncedKuralviRepository) _startSync();
+      if (kDemoSeedWorldJson.isNotEmpty) {
+        unawaited(_seedDemoDb());
+      }
       if (widget.initialLocation == '/s01') {
         unawaited(_restoreLaunchChoice(prefsStore));
       }
     });
+  }
+
+  void _startSync() {
+    _syncNow();
+    _syncTimer = Timer.periodic(_syncInterval, (_) => _syncNow());
+  }
+
+  void _syncNow() {
+    final repo = ref.read(kuralviRepositoryProvider);
+    if (repo is SyncedKuralviRepository) unawaited(repo.sync());
+  }
+
+  /// No polling in the background; catch up as soon as the app is open again.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _syncPaused) {
+      _syncPaused = false;
+      _startSync();
+    } else if (state == AppLifecycleState.paused && _syncTimer != null) {
+      _syncTimer!.cancel();
+      _syncTimer = null;
+      _syncPaused = true;
+    }
+  }
+
+  /// Demo-video only (`KURALVI_DEMO_SEED_JSON`, off by default): seeds the
+  /// local Drift DB from the `demo_world.json` contents with the existing
+  /// demo scenario generator.
+  Future<void> _seedDemoDb() async {
+    final db = ref.read(appDbProvider);
+    final generator = DemoScenarioGenerator(
+      db: db,
+      opWriter: ref.read(opWriterProvider),
+    );
+    final outcome = await seedDemoDbIfRequested(
+      worldJson: kDemoSeedWorldJson,
+      hasOrders: () async =>
+          (await (db.select(db.orders)..limit(1)).get()).isNotEmpty,
+      seed: (json) async {
+        await db.clearAllTablesForDemo();
+        final summary = await generator.seedFromJsonString(json);
+        await backdateDemoOrderStart(db, summary.orderId);
+      },
+      onError: (error, stack) =>
+          debugPrint('Demo DB seed error: $error\n$stack'),
+    );
+    debugPrint('Demo DB seed: ${outcome.name}');
   }
 
   Future<void> _restoreAppSettings(AppSettingsStore store) async {
@@ -54,6 +114,8 @@ class _KuralviMobileAppState extends ConsumerState<KuralviMobileApp>
         textScaleFactor: saved.textScaleFactor,
         readHomeAloud: saved.readHomeAloud,
       );
+      ref.read(chosenVoiceLanguageProvider.notifier).state =
+          VoiceLanguage.tryFromCode(saved.voiceLanguageCode);
       if (saved.languageCode != null) {
         ref.read(localeProvider.notifier).state = Locale(saved.languageCode!);
       }
@@ -80,6 +142,15 @@ class _KuralviMobileAppState extends ConsumerState<KuralviMobileApp>
     final count = await performPendingSync(ref);
     if (!mounted) return;
     final isTa = ref.read(localeProvider).languageCode == 'ta';
+    if (ref.read(syncStateProvider) != SyncVisualState.synced) {
+      _showTopToast(
+        isTa
+            ? 'சர்வரை அடைய முடியவில்லை. மாற்றங்கள் கைபேசியில் உள்ளன.'
+            : 'Could not reach the server. Changes are saved on this phone.',
+        isProblem: true,
+      );
+      return;
+    }
     final message = count > 0
         ? (isTa
               ? 'இணையம் திரும்பியது · $count மாற்றங்கள் ஒத்திசைக்கப்பட்டன ✓'
@@ -88,8 +159,26 @@ class _KuralviMobileAppState extends ConsumerState<KuralviMobileApp>
         : (isTa
               ? 'இணையம் திரும்பியது · அனைத்தும் ஒத்திசைக்கப்பட்டது ✓'
               : 'Back online · All data synced ✓');
+    _showTopToast(message);
+  }
+
+  void _showRejectedChanges(int count) {
+    final isTa = ref.read(localeProvider).languageCode == 'ta';
+    _showTopToast(
+      isTa
+          ? '$count மாற்றத்தைச் சேமிக்க முடியவில்லை. மீண்டும் முயற்சிக்கவும்.'
+          : '$count ${count == 1 ? 'change' : 'changes'} could not be '
+                'saved. Please try again.',
+      isProblem: true,
+    );
+  }
+
+  void _showTopToast(String message, {bool isProblem = false}) {
     _topToastTimer?.cancel();
-    setState(() => _topToastText = message);
+    setState(() {
+      _topToastText = message;
+      _topToastIsProblem = isProblem;
+    });
     _topToastTimer = Timer(const Duration(seconds: 3), () {
       if (!mounted) return;
       setState(() => _topToastText = null);
@@ -126,6 +215,7 @@ class _KuralviMobileAppState extends ConsumerState<KuralviMobileApp>
     WidgetsBinding.instance.removeObserver(this);
     _recentSyncTimer?.cancel();
     _topToastTimer?.cancel();
+    _syncTimer?.cancel();
     _router.dispose();
     super.dispose();
   }
@@ -140,6 +230,11 @@ class _KuralviMobileAppState extends ConsumerState<KuralviMobileApp>
           ref.read(syncStateProvider.notifier).state =
               SyncVisualState.savedLocally;
         }
+      })
+      ..listen<int>(rejectedSyncCountProvider, (prev, next) {
+        if (next == 0) return;
+        _showRejectedChanges(next);
+        ref.read(rejectedSyncCountProvider.notifier).state = 0;
       })
       ..listen<Set<String>>(recentlySyncedItemIdsProvider, (prev, next) {
         if (next.isEmpty) return;
@@ -214,8 +309,10 @@ class _KuralviMobileAppState extends ConsumerState<KuralviMobileApp>
                       ),
                       child: Row(
                         children: [
-                          const Icon(
-                            Icons.cloud_done_rounded,
+                          Icon(
+                            _topToastIsProblem
+                                ? Icons.cloud_off_rounded
+                                : Icons.cloud_done_rounded,
                             color: KuralviColors.onPrimary,
                             size: 18,
                           ),

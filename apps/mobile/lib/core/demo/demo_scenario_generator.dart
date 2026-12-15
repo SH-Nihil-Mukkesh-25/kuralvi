@@ -49,9 +49,11 @@ final class DemoScenarioGenerator {
   final OpWriter _opWriter;
   final Argon2Params _pinParams;
 
-  Future<DemoScenarioSummary> seedFromFile(File demoWorldFile) async {
-    final jsonMap =
-        jsonDecode(demoWorldFile.readAsStringSync()) as Map<String, dynamic>;
+  Future<DemoScenarioSummary> seedFromFile(File demoWorldFile) =>
+      seedFromJsonString(demoWorldFile.readAsStringSync());
+
+  Future<DemoScenarioSummary> seedFromJsonString(String demoWorldJson) async {
+    final jsonMap = jsonDecode(demoWorldJson) as Map<String, dynamic>;
     final grp = jsonMap['group'] as Map<String, dynamic>;
     final settings = grp['settings'] as Map<String, dynamic>;
     final membersRaw = (jsonMap['members'] as List<dynamic>)

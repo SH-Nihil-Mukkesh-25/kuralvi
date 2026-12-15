@@ -4,7 +4,7 @@ from email.parser import BytesParser
 from email.policy import default as email_default
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.coordinator import CoordinatorService
@@ -23,8 +23,12 @@ from app.ai.schemas import (
     AiExplainOut,
     AiExtractIn,
     AiExtractOut,
+    SpeechLanguage,
     SpeechSttOut,
+    SpeechTtsIn,
+    SpeechTtsOut,
 )
+from app.ai.speech import resolve_speaker_id, synthesize_speech, transcribe_speech
 from app.auth.deps import CurrentUser, require_roles
 from app.db import get_db
 from app.errors import AppError, require_idempotency_key
@@ -137,20 +141,24 @@ async def speech_stt_endpoint(
         CurrentUser, Depends(require_roles("leader", "approver", "member", "operator"))
     ],
     db: Annotated[AsyncSession, Depends(get_db)],
+    language: SpeechLanguage = "ta",
+    speaker_id: Annotated[str | None, Query(max_length=64)] = None,
 ) -> SpeechSttOut:
     require_idempotency_key(request)
-    await require_cloud_ai_consent(db, group_id=user.group_id, member_id=user.profile_id)
+    member_id = await resolve_speaker_id(db, user=user, speaker_id=speaker_id)
+    await require_cloud_ai_consent(db, group_id=user.group_id, member_id=member_id)
     raw_body = await request.body()
     audio_bytes, filename = _extract_audio_from_request(
         request.headers.get("content-type", ""),
         raw_body,
     )
     try:
-        res = await GroqGateway().transcribe_audio(
-            db=db,
+        res = await transcribe_speech(
+            db,
             group_id=user.group_id,
             audio_bytes=audio_bytes,
             filename=filename,
+            language=language,
         )
         await db.commit()
         return SpeechSttOut(**res)
@@ -159,6 +167,40 @@ async def speech_stt_endpoint(
             code="CLOUD_UNAVAILABLE",
             message="Cloud STT is currently unavailable.",
             message_ta="மேகக்கணி பேச்சு-உரை சேவை இப்போது கிடைக்கவில்லை.",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            retryable=True,
+        ) from exc
+
+
+@router.post("/v1/speech/tts", response_model=SpeechTtsOut)
+@limiter.limit("60/minute")
+async def speech_tts_endpoint(
+    request: Request,
+    payload: SpeechTtsIn,
+    user: Annotated[
+        CurrentUser, Depends(require_roles("leader", "approver", "member", "operator"))
+    ],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> SpeechTtsOut:
+    require_idempotency_key(request)
+    member_id = await resolve_speaker_id(db, user=user, speaker_id=payload.speaker_id)
+    await require_cloud_ai_consent(db, group_id=user.group_id, member_id=member_id)
+    try:
+        res = await synthesize_speech(
+            db,
+            group_id=user.group_id,
+            text=payload.text,
+            source=payload.source_language,
+            target=payload.language,
+            pace=payload.pace,
+        )
+        await db.commit()
+        return SpeechTtsOut(**res)
+    except CloudUnavailable as exc:
+        raise AppError(
+            code="CLOUD_UNAVAILABLE",
+            message="Cloud speech is currently unavailable; use the phone's own voice.",
+            message_ta="மேகக்கணி குரல் இப்போது கிடைக்கவில்லை; போனின் குரலைப் பயன்படுத்தவும்.",
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             retryable=True,
         ) from exc

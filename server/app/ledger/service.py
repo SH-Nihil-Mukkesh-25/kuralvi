@@ -1381,23 +1381,30 @@ async def pay_member_upi(
             .all()
         )
 
-    txn_by_member = {t.member_id: t for t in txn_rows}
     app_tag = "".join(ch for ch in upi_app.upper() if ch.isalnum())[:8] or "UPI"
+    paid_by_member: dict[str, int] = {}
+    for t in txn_rows:
+        if t.status == "done":
+            paid_by_member[t.member_id] = paid_by_member.get(t.member_id, 0) + t.amount_paise
     paid_count = 0
+    paid_amount_paise = 0
 
+    # Work keeps arriving after a payout, so pay only what is still outstanding.
     for mid in target_ids:
-        amt = max(0, net_by_member.get(mid, 0))
+        amt = max(0, net_by_member.get(mid, 0) - paid_by_member.get(mid, 0))
         if amt <= 0:
             continue
-        existing = txn_by_member.get(mid)
-        if existing is not None:
-            if existing.status != "done":
-                existing.status = "done"
-                existing.provider_ref = f"SIM_{app_tag}_{uuid.uuid4().hex[:8].upper()}"
-                existing.attempts += 1
-                existing.version += 1
-                existing.updated_at = now_ms
-                paid_count += 1
+        unfinished = next(
+            (t for t in txn_rows if t.member_id == mid and t.status != "done"), None
+        )
+        provider_ref = f"SIM_{app_tag}_{uuid.uuid4().hex[:8].upper()}"
+        if unfinished is not None:
+            unfinished.amount_paise = amt
+            unfinished.status = "done"
+            unfinished.provider_ref = provider_ref
+            unfinished.attempts += 1
+            unfinished.version += 1
+            unfinished.updated_at = now_ms
         else:
             txn_row = PayoutTxn(
                 id=f"pt_{uuid.uuid4().hex[:16]}",
@@ -1406,7 +1413,7 @@ async def pay_member_upi(
                 member_id=mid,
                 amount_paise=amt,
                 status="done",
-                provider_ref=f"SIM_{app_tag}_{uuid.uuid4().hex[:8].upper()}",
+                provider_ref=provider_ref,
                 attempts=1,
                 last_error=None,
                 receipt_spoken_at=None,
@@ -1417,12 +1424,14 @@ async def pay_member_upi(
             )
             db.add(txn_row)
             txn_rows.append(txn_row)
-            txn_by_member[mid] = txn_row
-            paid_count += 1
+        paid_by_member[mid] = paid_by_member.get(mid, 0) + amt
+        paid_count += 1
+        paid_amount_paise += amt
 
     payable_members = {mid for mid, val in net_by_member.items() if val > 0}
-    done_members = {t.member_id for t in txn_rows if t.status == "done"}
-    all_paid = payable_members.issubset(done_members) and len(payable_members) > 0
+    all_paid = len(payable_members) > 0 and all(
+        paid_by_member.get(mid, 0) >= net_by_member[mid] for mid in payable_members
+    )
     batch_row.status = "done" if all_paid else "partial"
     batch_row.version += 1
     batch_row.updated_at = now_ms
@@ -1445,6 +1454,8 @@ async def pay_member_upi(
             "member_id": member_id or "all_pending",
             "upi_app": upi_app,
             "paid_count": paid_count,
+            "amount_paise": paid_amount_paise,
+            "order_id": ledger.order_id,
             "batch_status": batch_row.status,
         },
         device_id=user.device_id,

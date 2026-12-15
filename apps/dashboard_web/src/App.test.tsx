@@ -634,14 +634,12 @@ describe('Kuralvi Leader Web Dashboard', () => {
       pollingIntervalMs: 120,
     });
 
-    // Leader Username & Password Login with faded placeholder credentials & no Demo labels
+    // Leader Username & Password Login pre-filled for one-click sign-in & no Demo labels
     expect(screen.queryByText(/demo/i)).not.toBeInTheDocument();
     const userField = screen.getByTestId('w01-username-field');
     const passField = screen.getByTestId('w01-password-field');
-    expect(userField).toHaveAttribute('placeholder', 'kavitha@mullai.shg');
-    expect(passField).toHaveAttribute('placeholder', 'kuralvi@123');
-    await user.type(userField, 'kavitha@mullai.shg');
-    await user.type(passField, 'kuralvi@123');
+    expect(userField).toHaveValue('kavitha@mullai.shg');
+    expect(passField).toHaveValue('kuralvi@123');
     await user.click(screen.getByTestId('w01-verify-btn'));
 
     // Home KPIs, 15-member seed parity (68%, Jaya), and auto-polling
@@ -790,8 +788,8 @@ describe('Kuralvi Leader Web Dashboard', () => {
     expect(screen.queryByText(/demo/i)).not.toBeInTheDocument();
 
     // Non-leader username is rejected
+    await user.clear(screen.getByTestId('w01-username-field'));
     await user.type(screen.getByTestId('w01-username-field'), 'selvi@mullai.shg');
-    await user.type(screen.getByTestId('w01-password-field'), 'kuralvi@123');
     await user.click(screen.getByTestId('w01-verify-btn'));
     await waitFor(() => {
       expect(screen.getByText(/Group Leader only/i)).toBeInTheDocument();
@@ -844,8 +842,6 @@ describe('Kuralvi Leader Web Dashboard', () => {
 
     renderTestApp({ apiClient: offlineApi, initialRoute: '/login' });
 
-    await user.type(screen.getByTestId('w01-username-field'), 'kavitha@mullai.shg');
-    await user.type(screen.getByTestId('w01-password-field'), 'kuralvi@123');
     await user.click(screen.getByTestId('w01-verify-btn'));
 
     await waitFor(() => {
