@@ -10,12 +10,43 @@
 </p>
 
 <p align="center">
+  <a href="#demo-video">Demo video</a> |
   <a href="#screenshots">Screenshots</a> |
   <a href="#how-it-works">How it works</a> |
   <a href="#quick-start">Quick start</a> |
   <a href="#architecture">Architecture</a> |
   <a href="#prototype-status">Prototype status</a> |
   <a href="#documentation">Documentation</a>
+</p>
+
+---
+
+## Demo video
+
+<p align="center">
+  <a href="https://youtu.be/eeqr-YKdCvI">
+    <img src="docs/images/demo-video.png" alt="Watch the Kuralvi demo video on YouTube: She can hear why" width="88%">
+  </a>
+</p>
+
+<p align="center">
+  <strong>Meena stitched 24 bags. Nobody could tell her what she earned. Kuralvi can.</strong>
+</p>
+
+<p align="center">
+  <a href="https://youtu.be/eeqr-YKdCvI"><img src="https://img.shields.io/badge/Watch_on_YouTube-0B4A39?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch on YouTube"></a>
+</p>
+
+<div align="center">
+
+| [0:00](https://youtu.be/eeqr-YKdCvI) | [0:51](https://youtu.be/eeqr-YKdCvI?t=51) | [1:25](https://youtu.be/eeqr-YKdCvI?t=85) | [1:40](https://youtu.be/eeqr-YKdCvI?t=100) | [2:04](https://youtu.be/eeqr-YKdCvI?t=124) | [2:30](https://youtu.be/eeqr-YKdCvI?t=150) |
+|:---:|:---:|:---:|:---:|:---:|:---:|
+| The problem | Order by voice | Five languages | Works offline | "Why this amount?" | Web console |
+
+</div>
+
+<p align="center">
+  <sub>Demo data. Voices are AI-generated. UPI payments and the missed-call line are simulated.</sub>
 </p>
 
 ---
