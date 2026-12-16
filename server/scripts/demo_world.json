@@ -1,0 +1,50 @@
+{
+  "group": {
+    "id": "grp_mullai",
+    "name": "Mullai SHG",
+    "name_ta": "முல்லை மகளிர் சுயஉதவிக்குழு",
+    "village": "Thondamuthur",
+    "district": "Coimbatore",
+    "state": "Tamil Nadu",
+    "language": "ta",
+    "timezone": "Asia/Kolkata",
+    "settings": {
+      "dispute_window_seconds": 120,
+      "quorum_pct": 50,
+      "fairness_cap_bps": 1500,
+      "min_margin_pct": 10,
+      "target_margin_pct": 10
+    }
+  },
+  "members": [
+    {"id": "mem_kavitha", "display_name": "Kavitha", "display_name_ta": "கவிதா", "role": "leader", "tier": "tier_40", "capacity_20d": 40, "daily_rate_units": 2, "recent_units": 0},
+    {"id": "mem_selvi", "display_name": "Selvi", "display_name_ta": "செல்வி", "role": "approver", "tier": "tier_40", "capacity_20d": 40, "daily_rate_units": 2, "recent_units": 0},
+    {"id": "mem_meena", "display_name": "Meena", "display_name_ta": "மீனா", "role": "member", "tier": "tier_40", "capacity_20d": 40, "daily_rate_units": 2, "recent_units": 0},
+    {"id": "mem_revathi", "display_name": "Revathi", "display_name_ta": "ரேவதி", "role": "member", "tier": "tier_40", "capacity_20d": 40, "daily_rate_units": 2, "recent_units": 0},
+    {"id": "mem_jaya", "display_name": "Jaya", "display_name_ta": "ஜெயா", "role": "member", "tier": "tier_40", "capacity_20d": 40, "daily_rate_units": 2, "recent_units": 0},
+    {"id": "mem_lakshmi", "display_name": "Lakshmi", "display_name_ta": "லட்சுமி", "role": "member", "tier": "tier_35", "capacity_20d": 35, "daily_rate_units": 2, "recent_units": 0},
+    {"id": "mem_anitha", "display_name": "Anitha", "display_name_ta": "அனிதா", "role": "member", "tier": "tier_35", "capacity_20d": 35, "daily_rate_units": 2, "recent_units": 0},
+    {"id": "mem_priya", "display_name": "Priya", "display_name_ta": "பிரியா", "role": "member", "tier": "tier_35", "capacity_20d": 35, "daily_rate_units": 2, "recent_units": 0},
+    {"id": "mem_devi", "display_name": "Devi", "display_name_ta": "தேவி", "role": "member", "tier": "tier_35", "capacity_20d": 35, "daily_rate_units": 2, "recent_units": 0},
+    {"id": "mem_kala", "display_name": "Kala", "display_name_ta": "கலா", "role": "member", "tier": "tier_35", "capacity_20d": 35, "daily_rate_units": 2, "recent_units": 0},
+    {"id": "mem_uma", "display_name": "Uma", "display_name_ta": "உமா", "role": "member", "tier": "tier_25", "capacity_20d": 25, "daily_rate_units": 1, "recent_units": 0},
+    {"id": "mem_saraswathi", "display_name": "Saraswathi", "display_name_ta": "சரஸ்வதி", "role": "member", "tier": "tier_25", "capacity_20d": 25, "daily_rate_units": 1, "recent_units": 0},
+    {"id": "mem_malathi", "display_name": "Malathi", "display_name_ta": "மாலதி", "role": "member", "tier": "tier_25", "capacity_20d": 25, "daily_rate_units": 1, "recent_units": 0},
+    {"id": "mem_geetha", "display_name": "Geetha", "display_name_ta": "கீதா", "role": "member", "tier": "tier_25", "capacity_20d": 25, "daily_rate_units": 1, "recent_units": 0},
+    {"id": "mem_rani", "display_name": "Rani", "display_name_ta": "ராணி", "role": "member", "tier": "tier_25", "capacity_20d": 25, "daily_rate_units": 1, "recent_units": 0}
+  ],
+  "demo_order": {
+    "id": "ord_mullai_001",
+    "product_name": "Cloth Tote Bags",
+    "product_name_ta": "துணிப் பைகள்",
+    "quantity": 500,
+    "deadline_days": 20,
+    "order_value_paise": 5000000,
+    "rate_paise_per_unit": 7000,
+    "materials_paise": 1200000,
+    "other_expenses_paise": 300000,
+    "group_fund_pct": 0,
+    "leader_stipend_paise": 0,
+    "behind_schedule_member_id": "mem_jaya"
+  }
+}

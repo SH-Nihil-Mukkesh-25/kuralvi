@@ -29,6 +29,15 @@ _PIN_HASHER = PasswordHasher(time_cost=2, memory_cost=1024, parallelism=1)
 _DEFAULT_DEMO_WORLD = (
     Path(__file__).resolve().parents[2] / "shared" / "fixtures" / "demo_world.json"
 )
+_FALLBACK_DEMO_WORLD = Path(__file__).resolve().with_name("demo_world.json")
+
+
+def _resolve_demo_world_path(demo_world_path: Path | None) -> Path:
+    if demo_world_path is not None:
+        return demo_world_path
+    if _DEFAULT_DEMO_WORLD.is_file():
+        return _DEFAULT_DEMO_WORLD
+    return _FALLBACK_DEMO_WORLD
 
 
 async def _ensure_leader_cloud_ai_consent(
@@ -91,7 +100,7 @@ async def seed_demo_world(
     as_of: date | None = None,
 ) -> dict[str, Any]:
     """Idempotently seed Mullai SHG, 15 members, demo order, allocations, and Day 1..8 progress."""
-    fixture_path = demo_world_path or _DEFAULT_DEMO_WORLD
+    fixture_path = _resolve_demo_world_path(demo_world_path)
     world = json.loads(fixture_path.read_text(encoding="utf-8"))
     grp_raw = world["group"]
     members_raw = world["members"]

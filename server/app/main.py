@@ -12,7 +12,7 @@ from app.appsync.router import router as appsync_router
 from app.auth.router import router as auth_router
 from app.config import get_settings
 from app.dashboard.router import router as dashboard_router
-from app.db import check_db_ready, engine
+from app.db import check_db_ready, engine, ensure_serverless_db_ready
 from app.errors import register_exception_handlers
 from app.groups.router import router as groups_router
 from app.jobs.daily_monitor import router as daily_monitor_router
@@ -28,6 +28,7 @@ logger = get_logger(__name__)
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     logger.info("server_starting")
+    await ensure_serverless_db_ready()
     yield
     await engine.dispose()
     logger.info("server_stopped")
@@ -70,6 +71,16 @@ def create_app() -> FastAPI:
         return response
 
     configure_metrics(app)
+
+    @app.get("/", tags=["ops"])
+    async def root() -> dict[str, str]:
+        return {
+            "service": "kuralvi-server",
+            "status": "ok",
+            "health": "/healthz",
+            "ready": "/readyz",
+            "docs": "/docs",
+        }
 
     @app.get("/healthz", tags=["ops"])
     async def healthz() -> dict[str, str]:

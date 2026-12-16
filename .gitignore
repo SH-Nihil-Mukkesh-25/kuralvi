@@ -30,3 +30,9 @@ key.properties
 node_modules/
 apps/dashboard_web/dist/
 apps/dashboard_web/.vite/
+
+# Local media, presentation, demo & browser tool artifacts
+screenshots/
+presentation/
+demo/
+.playwright-mcp/

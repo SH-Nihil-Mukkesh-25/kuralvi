@@ -5,6 +5,7 @@ description = "Kuralvi (குரல்வி) FastAPI backend"
 readme = "../README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "aiosqlite>=0.20.0",
     "alembic>=1.14.0",
     "argon2-cffi>=23.1.0",
     "asyncpg>=0.30.0",
@@ -26,7 +27,6 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "aiosqlite>=0.20.0",
     "hypothesis>=6.122.0",
     "mypy>=1.13.0",
     "pytest>=8.3.0",
@@ -52,3 +52,6 @@ select = ["E", "F", "I", "UP", "B"]
 python_version = "3.12"
 strict = false
 ignore_missing_imports = true
+
+[tool.vercel]
+entrypoint = "app.main:app"
