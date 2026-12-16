@@ -1,16 +1,76 @@
+import os
 from functools import lru_cache
+from pathlib import Path
+from typing import Any
 
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from dotenv import dotenv_values
+from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
+
+_SERVER_DIR = Path(__file__).resolve().parents[1]
+_REPO_ROOT = _SERVER_DIR.parent
+
+
+class _MergedDotEnvSource(PydanticBaseSettingsSource):
+    """Load root `.env` then `server/.env`, preserving non-empty fallback values."""
+
+    def _merged_values(self) -> dict[str, str]:
+        merged: dict[str, str] = {}
+        for env_path in (_REPO_ROOT / ".env", _SERVER_DIR / ".env"):
+            if not env_path.is_file():
+                continue
+            for key, value in dotenv_values(env_path, encoding="utf-8").items():
+                if value is None:
+                    continue
+                if value != "" or key not in merged:
+                    merged[key] = value
+        return merged
+
+    def get_field_value(self, field: Any, field_name: str) -> tuple[Any, str, bool]:
+        merged = self._merged_values()
+        for candidate in (field_name, field_name.upper()):
+            if candidate in os.environ:
+                return None, field_name, False
+            if candidate in merged:
+                return merged[candidate], field_name, False
+        return None, field_name, False
+
+    def __call__(self) -> dict[str, Any]:
+        merged = self._merged_values()
+        data: dict[str, Any] = {}
+        for field_name in self.settings_cls.model_fields:
+            if field_name in os.environ or field_name.upper() in os.environ:
+                continue
+            val = merged.get(field_name.upper())
+            if val is None:
+                val = merged.get(field_name)
+            if val is not None:
+                data[field_name] = val
+        return data
 
 
 class Settings(BaseSettings):
     """Server configuration loaded from environment variables (docs/08 §4, 23, 27)."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        return (
+            init_settings,
+            env_settings,
+            _MergedDotEnvSource(settings_cls),
+            file_secret_settings,
+        )
 
     # Database & Auth
     database_url: str = "sqlite+aiosqlite:///./kuralvi_dev.db"

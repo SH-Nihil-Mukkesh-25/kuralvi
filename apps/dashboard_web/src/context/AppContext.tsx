@@ -3,6 +3,8 @@ import React, { createContext, useCallback, useContext, useMemo, useRef, useStat
 import { HttpDashboardApiClient, type DashboardApiClient } from '../api/client';
 import { LocalDemoApiClient, resetLocalDemoState } from '../api/localDemoClient';
 
+import type { WorkflowRunResultDto } from '../api/types';
+
 export type Locale = 'en' | 'ta';
 
 export interface WebAuthSession {
@@ -22,6 +24,9 @@ export interface W09ChatMessage {
   citations: string[];
   suggestPlan: Record<string, unknown> | null;
   proposalId: string | null;
+  toolsUsed?: string[];
+  workflowResult?: WorkflowRunResultDto | null;
+  proposalDecision?: 'approved' | 'dismissed';
   provider?: string;
   sentToPhone: boolean;
 }
@@ -73,6 +78,7 @@ export interface AppContextValue {
   chatMessages: W09ChatMessage[];
   addChatMessage: (msg: W09ChatMessage) => void;
   markSentToPhone: (id: string) => void;
+  markProposalDecision: (id: string, decision: 'approved' | 'dismissed') => void;
   lastAiProvider: string | null;
   setLastAiProvider: (provider: string | null) => void;
   clearChat: () => void;
@@ -181,6 +187,15 @@ export function AppProvider({
     );
   }, []);
 
+  const markProposalDecision = useCallback(
+    (id: string, decision: 'approved' | 'dismissed') => {
+      setChatMessages((prev) =>
+        prev.map((m) => (m.id === id ? { ...m, proposalDecision: decision } : m)),
+      );
+    },
+    [],
+  );
+
   const clearChat = useCallback(() => {
     setChatMessages([]);
     setLastAiProvider(null);
@@ -203,6 +218,7 @@ export function AppProvider({
       chatMessages,
       addChatMessage,
       markSentToPhone,
+      markProposalDecision,
       lastAiProvider,
       setLastAiProvider,
       clearChat,
@@ -221,6 +237,7 @@ export function AppProvider({
       chatMessages,
       addChatMessage,
       markSentToPhone,
+      markProposalDecision,
       lastAiProvider,
       clearChat,
     ],

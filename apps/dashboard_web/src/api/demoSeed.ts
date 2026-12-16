@@ -331,7 +331,7 @@ export function createSeedState(): DemoDbState {
           .flatMap((l) => l.orderLedger.lines)
           .filter((l) => l.member_id === m.id)
           .reduce((sum, l) => sum + l.amount_paise, 0),
-        cloud_ai_consented: false,
+        cloud_ai_consented: m.role === 'leader',
         last_seen_at: null,
       };
     }),

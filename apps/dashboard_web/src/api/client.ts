@@ -9,6 +9,7 @@ import {
   type AiChatResultDto,
   type ApiErrorEnvelope,
   type AuthTokensResultDto,
+  type ChatHistoryTurnDto,
   type CreateInventoryInput,
   type CreateMemberInput,
   type CreateOrderInput,
@@ -27,11 +28,15 @@ import {
   type OtpRequestResultDto,
   type PayoutBatchDto,
   type RecordProgressInput,
+  type SpeechSttResultDto,
+  type SpeechTtsResultDto,
   type UpdateAllocationInput,
   type UpdateGroupInput,
   type UpdateMemberInput,
   type UpdateOrderInput,
   type UpiApp,
+  type WorkflowKind,
+  type WorkflowRunResultDto,
 } from './types';
 
 export interface DashboardApiClient {
@@ -79,12 +84,32 @@ export interface DashboardApiClient {
   aiChat(params: {
     message: string;
     sessionId?: string;
+    history?: ChatHistoryTurnDto[];
     idempotencyKey?: string;
   }): Promise<AiChatResultDto>;
   draftAnnouncement(params: {
     topic: string;
     idempotencyKey?: string;
   }): Promise<AiAnnouncementDraftDto>;
+  speechStt?(params: {
+    audioBlob: Blob;
+    language: 'ta' | 'en';
+    idempotencyKey?: string;
+  }): Promise<SpeechSttResultDto>;
+  speechTts?(params: {
+    text: string;
+    sourceLanguage: 'ta' | 'en';
+    language: 'ta' | 'en';
+    pace?: number;
+    idempotencyKey?: string;
+  }): Promise<SpeechTtsResultDto>;
+  runWorkflow?(params: {
+    workflow: WorkflowKind;
+    orderId?: string;
+    instruction?: string;
+    inventoryItems?: InventoryItemDto[];
+    idempotencyKey?: string;
+  }): Promise<WorkflowRunResultDto>;
   getInventory(): Promise<InventoryItemDto[]>;
   createInventoryItem(input: CreateInventoryInput): Promise<InventoryItemDto>;
   adjustInventoryItem(itemId: string, delta: number, note?: string): Promise<InventoryItemDto>;
@@ -385,6 +410,7 @@ export class HttpDashboardApiClient implements DashboardApiClient {
   aiChat(params: {
     message: string;
     sessionId?: string;
+    history?: ChatHistoryTurnDto[];
     idempotencyKey?: string;
   }): Promise<AiChatResultDto> {
     return this.request<AiChatResultDto>('/v1/ai/chat', {
@@ -394,6 +420,7 @@ export class HttpDashboardApiClient implements DashboardApiClient {
       body: {
         message: params.message,
         ...(params.sessionId ? { session_id: params.sessionId } : {}),
+        ...(params.history && params.history.length > 0 ? { history: params.history } : {}),
       },
     });
   }
@@ -408,6 +435,98 @@ export class HttpDashboardApiClient implements DashboardApiClient {
       idempotencyKey: params.idempotencyKey,
       body: {
         topic: params.topic,
+      },
+    });
+  }
+
+  async speechStt(params: {
+    audioBlob: Blob;
+    language: 'ta' | 'en';
+    idempotencyKey?: string;
+  }): Promise<SpeechSttResultDto> {
+    const form = new FormData();
+    form.append('audio', params.audioBlob, 'utt.wav');
+    const headers: Record<string, string> = {
+      'X-App-Version': this.appVersion,
+      'X-Request-Id': makeId('req'),
+      'Idempotency-Key': params.idempotencyKey ?? makeId('web_stt'),
+    };
+    const token = this.getAccessToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(
+        `${this.baseUrl}/v1/speech/stt?language=${encodeURIComponent(params.language)}`,
+        {
+          method: 'POST',
+          headers,
+          body: form,
+        },
+      );
+    } catch (err) {
+      throw new ApiError({
+        code: 'NETWORK_ERROR',
+        message: err instanceof Error ? err.message : 'Network request failed',
+        messageTa: 'இணைய இணைப்பு தோல்வியடைந்தது.',
+        statusCode: 0,
+        retryable: true,
+      });
+    }
+
+    const text = await response.text();
+    const parsed = text ? (JSON.parse(text) as unknown) : null;
+    if (!response.ok) {
+      const envelope = parsed as ApiErrorEnvelope | null;
+      throw new ApiError({
+        code: envelope?.error?.code ?? `HTTP_${response.status}`,
+        message: envelope?.error?.message ?? `STT failed (${response.status})`,
+        messageTa: envelope?.error?.message_ta ?? 'குரல் உணர்தல் தோல்வியடைந்தது.',
+        statusCode: response.status,
+        retryable: Boolean(envelope?.error?.retryable),
+      });
+    }
+    return parsed as SpeechSttResultDto;
+  }
+
+  speechTts(params: {
+    text: string;
+    sourceLanguage: 'ta' | 'en';
+    language: 'ta' | 'en';
+    pace?: number;
+    idempotencyKey?: string;
+  }): Promise<SpeechTtsResultDto> {
+    return this.request<SpeechTtsResultDto>('/v1/speech/tts', {
+      method: 'POST',
+      requireIdempotency: true,
+      idempotencyKey: params.idempotencyKey,
+      body: {
+        text: params.text,
+        source_language: params.sourceLanguage,
+        language: params.language,
+        pace: params.pace ?? 0.95,
+      },
+    });
+  }
+
+  runWorkflow(params: {
+    workflow: WorkflowKind;
+    orderId?: string;
+    instruction?: string;
+    inventoryItems?: InventoryItemDto[];
+    idempotencyKey?: string;
+  }): Promise<WorkflowRunResultDto> {
+    return this.request<WorkflowRunResultDto>('/v1/ai/workflows/run', {
+      method: 'POST',
+      requireIdempotency: true,
+      idempotencyKey: params.idempotencyKey,
+      body: {
+        workflow: params.workflow,
+        ...(params.orderId ? { order_id: params.orderId } : {}),
+        ...(params.instruction ? { instruction: params.instruction } : {}),
+        ...(params.inventoryItems ? { inventory_items: params.inventoryItems } : {}),
       },
     });
   }

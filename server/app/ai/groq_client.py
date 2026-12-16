@@ -6,11 +6,13 @@ import time
 import uuid
 import wave
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import httpx
 from fastapi import status
 from groq import APIStatusError, APITimeoutError, AsyncGroq, RateLimitError
+from groq.types.chat import ChatCompletionMessageParam
+from groq.types.chat.completion_create_params import ResponseFormatResponseFormatJsonObject
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.guards import (
@@ -36,6 +38,7 @@ from app.observability import (
 logger = get_logger(__name__)
 STT_TAMIL_PROMPT = "ஆர்டர், பைகள், நாட்கள், ரூபாய், முடித்தேன்"
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
+_JSON_RESPONSE_FORMAT: ResponseFormatResponseFormatJsonObject = {"type": "json_object"}
 
 
 def load_prompt(name: str) -> str:
@@ -164,7 +167,7 @@ class GroqGateway:
         self.budget.check_and_reserve(group_id, estimated_paise=1)
         system_prompt = load_prompt("extraction")
         client = self._build_client()
-        messages: list[dict[str, str]] = [
+        messages: list[ChatCompletionMessageParam] = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": f"[{lang_hint}] {utterance}"},
         ]
@@ -177,9 +180,9 @@ class GroqGateway:
             try:
                 resp = await client.chat.completions.create(
                     model=model,
-                    messages=messages,  # type: ignore[arg-type]
+                    messages=messages,
                     temperature=0,
-                    response_format={"type": "json_object"},
+                    response_format=_JSON_RESPONSE_FORMAT,
                     max_tokens=300,
                 )
                 latency_ms = int((time.perf_counter() - started) * 1000)
@@ -264,9 +267,9 @@ class GroqGateway:
             try:
                 resp = await client.chat.completions.create(
                     model=model,
-                    messages=messages,  # type: ignore[arg-type]
+                    messages=cast(list[ChatCompletionMessageParam], messages),
                     temperature=0,
-                    response_format={"type": "json_object"},
+                    response_format=_JSON_RESPONSE_FORMAT,
                     max_tokens=max_tokens,
                 )
                 latency_ms = int((time.perf_counter() - started) * 1000)
@@ -330,7 +333,7 @@ class GroqGateway:
         self.budget.check_and_reserve(group_id, estimated_paise=1)
         system_prompt = load_prompt("explanation")
         client = self._build_client()
-        messages = [
+        messages: list[ChatCompletionMessageParam] = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": f"language={language}\n{text}"},
         ]
@@ -343,7 +346,7 @@ class GroqGateway:
             try:
                 resp = await client.chat.completions.create(
                     model=model,
-                    messages=messages,  # type: ignore[arg-type]
+                    messages=messages,
                     temperature=0,
                     max_tokens=220,
                 )

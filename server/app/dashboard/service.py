@@ -193,12 +193,13 @@ def _forecast_for_order(
 def _serialize_activity(
     row: AuditLog, members_by_id: dict[str, Member]
 ) -> DashboardActivityItemOut:
-    actor = members_by_id.get(row.actor_profile_id)
-    actor_name = actor.display_name if actor is not None else row.actor_profile_id
+    actor_id = row.actor_profile_id or "system"
+    actor = members_by_id.get(actor_id)
+    actor_name = actor.display_name if actor is not None else actor_id
     return DashboardActivityItemOut(
         id=row.id,
         at=row.at,
-        actor_profile_id=row.actor_profile_id,
+        actor_profile_id=actor_id,
         actor_name=actor_name,
         actor_kind=row.actor_kind,
         action=row.action,
@@ -374,8 +375,15 @@ async def build_dashboard_summary(
             reasons = json.loads(prop.reasons_json)
         except json.JSONDecodeError:
             reasons = {}
-        r_ta = str(reasons.get("ta") or reasons.get("summary") or prop.kind)
-        r_en = str(reasons.get("en") or reasons.get("summary") or prop.kind)
+        if isinstance(reasons, dict):
+            r_ta = str(reasons.get("ta") or reasons.get("summary") or prop.kind)
+            r_en = str(reasons.get("en") or reasons.get("summary") or prop.kind)
+        elif isinstance(reasons, list) and reasons:
+            r_ta = str(reasons[0])
+            r_en = str(reasons[0])
+        else:
+            r_ta = prop.kind
+            r_en = prop.kind
         inbox.append(
             DashboardProposalItemOut(
                 id=prop.id,
@@ -471,7 +479,7 @@ async def list_dashboard_orders(db: AsyncSession, *, user: CurrentUser) -> Dashb
                 completed_units=done,
                 progress_pct=pct,
                 order_value_paise=o.order_value_paise,
-                rate_paise_per_unit=o.rate_paise_per_unit,
+                rate_paise_per_unit=int(o.rate_paise_per_unit or 0),
                 buyer_name=o.buyer_name or "Buyer",
                 deadline=o.deadline,
                 status=o.status,
@@ -1615,11 +1623,537 @@ async def decide_dashboard_proposal(
             status_code=status.HTTP_404_NOT_FOUND,
         )
 
+    previous_status = prop.status
     prop.status = payload.decision
     prop.decided_by_profile_id = user.profile_id
     prop.decided_at = now_ms
     prop.version += 1
     prop.updated_at = now_ms
+
+    applied_effect: dict[str, Any] | None = None
+    if payload.decision == "approved" and previous_status == "pending":
+        try:
+            prop_payload = json.loads(prop.payload_json)
+        except json.JSONDecodeError:
+            prop_payload = {}
+
+        if prop.kind in ("reassignment", "workflow_deadline_rescue") and isinstance(
+            prop_payload, dict
+        ):
+            target_order_id = str(prop_payload.get("order_id") or prop.order_id or "")
+            new_allocs = prop_payload.get("new_allocations")
+            applied_ver: int | None = None
+            if target_order_id and isinstance(new_allocs, dict) and new_allocs:
+                existing_allocs = (
+                    await db.execute(
+                        select(AllocationLine).where(
+                            AllocationLine.group_id == user.group_id,
+                            AllocationLine.order_id == target_order_id,
+                            AllocationLine.deleted_at.is_(None),
+                        )
+                    )
+                ).scalars().all()
+                next_ver = max((a.allocation_version for a in existing_allocs), default=0) + 1
+                reason_text = str(prop_payload.get("reason") or "Approved AI reassignment plan")
+                for mid, raw_units in new_allocs.items():
+                    units = int(raw_units)
+                    if units <= 0:
+                        continue
+                    row = AllocationLine(
+                        id=f"alc_{uuid.uuid4().hex[:16]}",
+                        group_id=user.group_id,
+                        order_id=target_order_id,
+                        member_id=str(mid),
+                        units=units,
+                        reason_ta="AI பரிந்துரைக்கப்பட்ட மறுபகிர்வு ஏற்கப்பட்டது",
+                        reason_en=reason_text,
+                        allocation_version=next_ver,
+                        version=1,
+                        created_at=now_ms,
+                        updated_at=now_ms,
+                        deleted_at=None,
+                        origin_device_id=user.device_id,
+                    )
+                    db.add(row)
+                    db.add(
+                        SyncChange(
+                            group_id=user.group_id,
+                            entity="allocation_line",
+                            entity_id=row.id,
+                            owner_member_id=str(mid),
+                            version=1,
+                            data_json=json.dumps(
+                                serialize_row(row), separators=(",", ":"), sort_keys=True
+                            ),
+                            deleted=False,
+                            created_at=now_ms,
+                        )
+                    )
+                applied_ver = next_ver
+
+            ann_id: str | None = None
+            ann_obj = prop_payload.get("announcement")
+            if isinstance(ann_obj, dict):
+                a_ta = str(ann_obj.get("text_ta") or "").strip()
+                a_en = str(ann_obj.get("text_en") or "").strip()
+                if a_ta or a_en:
+                    ann = Announcement(
+                        id=f"ann_{uuid.uuid4().hex[:16]}",
+                        group_id=user.group_id,
+                        author_profile_id=user.profile_id,
+                        text_ta=a_ta or a_en,
+                        text_en=a_en or a_ta,
+                        audio_ref=None,
+                        version=1,
+                        created_at=now_ms,
+                        updated_at=now_ms,
+                        deleted_at=None,
+                        origin_device_id=user.device_id,
+                    )
+                    db.add(ann)
+                    db.add(
+                        SyncChange(
+                            group_id=user.group_id,
+                            entity="announcement",
+                            entity_id=ann.id,
+                            owner_member_id=None,
+                            version=1,
+                            data_json=json.dumps(
+                                serialize_row(ann), separators=(",", ":"), sort_keys=True
+                            ),
+                            deleted=False,
+                            created_at=now_ms,
+                        )
+                    )
+                    ann_id = ann.id
+
+            applied_effect = {
+                "kind": prop.kind,
+                "order_id": target_order_id,
+                "allocation_version": applied_ver,
+                "announcement_id": ann_id,
+            }
+        elif prop.kind == "workflow_smart_order" and isinstance(prop_payload, dict):
+            ord_raw = prop_payload.get("order")
+            alloc_map = prop_payload.get("allocations")
+            if isinstance(ord_raw, dict):
+                new_order_id = str(ord_raw.get("id") or f"ord_{uuid.uuid4().hex[:12]}")
+                new_order = Order(
+                    id=new_order_id,
+                    group_id=user.group_id,
+                    product_name=str(ord_raw.get("product_name") or "SHG Order"),
+                    product_name_ta=str(
+                        ord_raw.get("product_name_ta")
+                        or ord_raw.get("product_name")
+                        or "SHG Order"
+                    ),
+                    quantity=max(1, int(ord_raw.get("quantity") or 1)),
+                    order_value_paise=max(0, int(ord_raw.get("order_value_paise") or 0)),
+                    rate_paise_per_unit=max(0, int(ord_raw.get("rate_paise_per_unit") or 0)),
+                    buyer_name=str(ord_raw.get("buyer_name") or "Direct Buyer"),
+                    buyer_phone=None,
+                    deadline=str(ord_raw.get("deadline") or date.today().isoformat()),
+                    status="inProgress",
+                    intake_channel="voice",
+                    intake_transcript=None,
+                    intake_confidence_bps=9500,
+                    costing_snapshot_json=json.dumps(
+                        {
+                            "materials_paise": int(ord_raw.get("materials_paise") or 0),
+                            "other_expenses_paise": int(ord_raw.get("other_expenses_paise") or 0),
+                        },
+                        separators=(",", ":"),
+                        sort_keys=True,
+                    ),
+                    version=1,
+                    created_at=now_ms,
+                    updated_at=now_ms,
+                    deleted_at=None,
+                    origin_device_id=user.device_id,
+                )
+                db.add(new_order)
+                db.add(
+                    SyncChange(
+                        group_id=user.group_id,
+                        entity="order",
+                        entity_id=new_order.id,
+                        owner_member_id=None,
+                        version=1,
+                        data_json=json.dumps(
+                            serialize_row(new_order), separators=(",", ":"), sort_keys=True
+                        ),
+                        deleted=False,
+                        created_at=now_ms,
+                    )
+                )
+                allocated_members = 0
+                if isinstance(alloc_map, dict):
+                    for mid, raw_units in alloc_map.items():
+                        units = int(raw_units)
+                        if units <= 0:
+                            continue
+                        line = AllocationLine(
+                            id=f"alc_{uuid.uuid4().hex[:16]}",
+                            group_id=user.group_id,
+                            order_id=new_order.id,
+                            member_id=str(mid),
+                            units=units,
+                            reason_ta="தானியங்கி நியாயமான பணி ஒதுக்கீடு",
+                            reason_en="Approved smart order auto-allocation",
+                            allocation_version=1,
+                            version=1,
+                            created_at=now_ms,
+                            updated_at=now_ms,
+                            deleted_at=None,
+                            origin_device_id=user.device_id,
+                        )
+                        db.add(line)
+                        db.add(
+                            SyncChange(
+                                group_id=user.group_id,
+                                entity="allocation_line",
+                                entity_id=line.id,
+                                owner_member_id=str(mid),
+                                version=1,
+                                data_json=json.dumps(
+                                    serialize_row(line), separators=(",", ":"), sort_keys=True
+                                ),
+                                deleted=False,
+                                created_at=now_ms,
+                            )
+                        )
+                        allocated_members += 1
+                ann_obj = prop_payload.get("announcement")
+                ann_id = None
+                if isinstance(ann_obj, dict):
+                    a_ta = str(ann_obj.get("text_ta") or "").strip()
+                    a_en = str(ann_obj.get("text_en") or "").strip()
+                    if a_ta or a_en:
+                        ann = Announcement(
+                            id=f"ann_{uuid.uuid4().hex[:16]}",
+                            group_id=user.group_id,
+                            author_profile_id=user.profile_id,
+                            text_ta=a_ta or a_en,
+                            text_en=a_en or a_ta,
+                            audio_ref=None,
+                            version=1,
+                            created_at=now_ms,
+                            updated_at=now_ms,
+                            deleted_at=None,
+                            origin_device_id=user.device_id,
+                        )
+                        db.add(ann)
+                        db.add(
+                            SyncChange(
+                                group_id=user.group_id,
+                                entity="announcement",
+                                entity_id=ann.id,
+                                owner_member_id=None,
+                                version=1,
+                                data_json=json.dumps(
+                                    serialize_row(ann), separators=(",", ":"), sort_keys=True
+                                ),
+                                deleted=False,
+                                created_at=now_ms,
+                            )
+                        )
+                        ann_id = ann.id
+                applied_effect = {
+                    "kind": "workflow_smart_order",
+                    "order_id": new_order.id,
+                    "allocated_members": allocated_members,
+                    "announcement_id": ann_id,
+                }
+        elif prop.kind == "workflow_payout_prep" and isinstance(prop_payload, dict):
+            ledger_ids = prop_payload.get("ledger_ids")
+            verified_count = 0
+            if isinstance(ledger_ids, list) and ledger_ids:
+                rows = (
+                    await db.execute(
+                        select(Ledger).where(
+                            Ledger.group_id == user.group_id,
+                            Ledger.id.in_([str(lid) for lid in ledger_ids]),
+                            Ledger.deleted_at.is_(None),
+                        )
+                    )
+                ).scalars().all()
+                for led in rows:
+                    if led.server_result_hash and led.server_result_hash == led.device_result_hash:
+                        led.status = "verified"
+                        led.version += 1
+                        led.updated_at = now_ms
+                        verified_count += 1
+            ann_obj = prop_payload.get("announcement")
+            ann_id = None
+            if isinstance(ann_obj, dict):
+                a_ta = str(ann_obj.get("text_ta") or "").strip()
+                a_en = str(ann_obj.get("text_en") or "").strip()
+                if a_ta or a_en:
+                    ann = Announcement(
+                        id=f"ann_{uuid.uuid4().hex[:16]}",
+                        group_id=user.group_id,
+                        author_profile_id=user.profile_id,
+                        text_ta=a_ta or a_en,
+                        text_en=a_en or a_ta,
+                        audio_ref=None,
+                        version=1,
+                        created_at=now_ms,
+                        updated_at=now_ms,
+                        deleted_at=None,
+                        origin_device_id=user.device_id,
+                    )
+                    db.add(ann)
+                    db.add(
+                        SyncChange(
+                            group_id=user.group_id,
+                            entity="announcement",
+                            entity_id=ann.id,
+                            owner_member_id=None,
+                            version=1,
+                            data_json=json.dumps(
+                                serialize_row(ann), separators=(",", ":"), sort_keys=True
+                            ),
+                            deleted=False,
+                            created_at=now_ms,
+                        )
+                    )
+                    ann_id = ann.id
+            applied_effect = {
+                "kind": "workflow_payout_prep",
+                "verified_ledgers": verified_count,
+                "announcement_id": ann_id,
+            }
+        elif prop.kind == "workflow_batch_progress" and isinstance(prop_payload, dict):
+            target_order_id = str(prop_payload.get("order_id") or prop.order_id or "")
+            work_date = str(prop_payload.get("work_date") or date.today().isoformat())
+            transcript = str(prop_payload.get("transcript") or "")
+            entries_raw = prop_payload.get("entries")
+            logged_count = 0
+            logged_units = 0
+            if target_order_id and isinstance(entries_raw, list):
+                for item in entries_raw:
+                    if not isinstance(item, dict):
+                        continue
+                    mid = str(item.get("member_id") or "")
+                    units = int(item.get("units") or 0)
+                    if not mid or units <= 0:
+                        continue
+                    pe = ProgressEntry(
+                        id=f"prg_{uuid.uuid4().hex[:16]}",
+                        group_id=user.group_id,
+                        order_id=target_order_id,
+                        member_id=mid,
+                        work_date=work_date,
+                        units=units,
+                        accepted_units=None,
+                        channel="voice",
+                        transcript=transcript or None,
+                        stt_confidence_bps=9200,
+                        reported_by_profile_id=user.profile_id,
+                        version=1,
+                        created_at=now_ms,
+                        updated_at=now_ms,
+                        deleted_at=None,
+                        origin_device_id=user.device_id,
+                    )
+                    db.add(pe)
+                    db.add(
+                        SyncChange(
+                            group_id=user.group_id,
+                            entity="progress_entry",
+                            entity_id=pe.id,
+                            owner_member_id=mid,
+                            version=1,
+                            data_json=json.dumps(
+                                serialize_row(pe), separators=(",", ":"), sort_keys=True
+                            ),
+                            deleted=False,
+                            created_at=now_ms,
+                        )
+                    )
+                    logged_count += 1
+                    logged_units += units
+                target_order = (
+                    await db.execute(
+                        select(Order).where(
+                            Order.id == target_order_id,
+                            Order.group_id == user.group_id,
+                            Order.deleted_at.is_(None),
+                        )
+                    )
+                ).scalar_one_or_none()
+                if target_order is not None:
+                    await refresh_server_ledger(db, order=target_order, now_ms=now_ms)
+            applied_effect = {
+                "kind": "workflow_batch_progress",
+                "order_id": target_order_id,
+                "logged_count": logged_count,
+                "logged_units": logged_units,
+            }
+        elif prop.kind == "workflow_order_closeout" and isinstance(prop_payload, dict):
+            target_order_id = str(prop_payload.get("order_id") or prop.order_id or "")
+            target_order = (
+                await db.execute(
+                    select(Order).where(
+                        Order.id == target_order_id,
+                        Order.group_id == user.group_id,
+                        Order.deleted_at.is_(None),
+                    )
+                )
+            ).scalar_one_or_none()
+            if target_order is not None:
+                target_order.status = "completed"
+                target_order.version += 1
+                target_order.updated_at = now_ms
+                db.add(
+                    SyncChange(
+                        group_id=user.group_id,
+                        entity="order",
+                        entity_id=target_order.id,
+                        owner_member_id=None,
+                        version=target_order.version,
+                        data_json=json.dumps(
+                            serialize_row(target_order), separators=(",", ":"), sort_keys=True
+                        ),
+                        deleted=False,
+                        created_at=now_ms,
+                    )
+                )
+                refreshed_led = await refresh_server_ledger(db, order=target_order, now_ms=now_ms)
+                if (
+                    refreshed_led is not None
+                    and refreshed_led.server_result_hash == refreshed_led.device_result_hash
+                ):
+                    refreshed_led.status = "verified"
+                    refreshed_led.version += 1
+                    refreshed_led.updated_at = now_ms
+            ann_obj = prop_payload.get("announcement")
+            ann_id = None
+            if isinstance(ann_obj, dict):
+                a_ta = str(ann_obj.get("text_ta") or "").strip()
+                a_en = str(ann_obj.get("text_en") or "").strip()
+                if a_ta or a_en:
+                    ann = Announcement(
+                        id=f"ann_{uuid.uuid4().hex[:16]}",
+                        group_id=user.group_id,
+                        author_profile_id=user.profile_id,
+                        text_ta=a_ta or a_en,
+                        text_en=a_en or a_ta,
+                        audio_ref=None,
+                        version=1,
+                        created_at=now_ms,
+                        updated_at=now_ms,
+                        deleted_at=None,
+                        origin_device_id=user.device_id,
+                    )
+                    db.add(ann)
+                    db.add(
+                        SyncChange(
+                            group_id=user.group_id,
+                            entity="announcement",
+                            entity_id=ann.id,
+                            owner_member_id=None,
+                            version=1,
+                            data_json=json.dumps(
+                                serialize_row(ann), separators=(",", ":"), sort_keys=True
+                            ),
+                            deleted=False,
+                            created_at=now_ms,
+                        )
+                    )
+                    ann_id = ann.id
+            applied_effect = {
+                "kind": "workflow_order_closeout",
+                "order_id": target_order_id,
+                "announcement_id": ann_id,
+            }
+        elif prop.kind in (
+            "workflow_inventory_restock",
+            "workflow_weekly_report",
+            "workflow_buyer_quote",
+        ) and isinstance(prop_payload, dict):
+            ann_obj = prop_payload.get("announcement")
+            ann_id = None
+            if isinstance(ann_obj, dict):
+                a_ta = str(ann_obj.get("text_ta") or "").strip()
+                a_en = str(ann_obj.get("text_en") or "").strip()
+                if a_ta or a_en:
+                    ann = Announcement(
+                        id=f"ann_{uuid.uuid4().hex[:16]}",
+                        group_id=user.group_id,
+                        author_profile_id=user.profile_id,
+                        text_ta=a_ta or a_en,
+                        text_en=a_en or a_ta,
+                        audio_ref=None,
+                        version=1,
+                        created_at=now_ms,
+                        updated_at=now_ms,
+                        deleted_at=None,
+                        origin_device_id=user.device_id,
+                    )
+                    db.add(ann)
+                    db.add(
+                        SyncChange(
+                            group_id=user.group_id,
+                            entity="announcement",
+                            entity_id=ann.id,
+                            owner_member_id=None,
+                            version=1,
+                            data_json=json.dumps(
+                                serialize_row(ann), separators=(",", ":"), sort_keys=True
+                            ),
+                            deleted=False,
+                            created_at=now_ms,
+                        )
+                    )
+                    ann_id = ann.id
+            applied_effect = {"kind": prop.kind, "announcement_id": ann_id}
+        elif prop.kind == "announcement" and isinstance(prop_payload, dict):
+            text_ta = str(prop_payload.get("text_ta") or "").strip()
+            text_en = str(prop_payload.get("text_en") or "").strip()
+            if text_ta or text_en:
+                ann = Announcement(
+                    id=f"ann_{uuid.uuid4().hex[:16]}",
+                    group_id=user.group_id,
+                    author_profile_id=user.profile_id,
+                    text_ta=text_ta or text_en,
+                    text_en=text_en or text_ta,
+                    audio_ref=None,
+                    version=1,
+                    created_at=now_ms,
+                    updated_at=now_ms,
+                    deleted_at=None,
+                    origin_device_id=user.device_id,
+                )
+                db.add(ann)
+                db.add(
+                    SyncChange(
+                        group_id=user.group_id,
+                        entity="announcement",
+                        entity_id=ann.id,
+                        owner_member_id=None,
+                        version=1,
+                        data_json=json.dumps(
+                            serialize_row(ann), separators=(",", ":"), sort_keys=True
+                        ),
+                        deleted=False,
+                        created_at=now_ms,
+                    )
+                )
+                applied_effect = {"kind": "announcement", "announcement_id": ann.id}
+
+    db.add(
+        SyncChange(
+            group_id=user.group_id,
+            entity="proposal",
+            entity_id=prop.id,
+            owner_member_id=None,
+            version=prop.version,
+            data_json=json.dumps(serialize_row(prop), separators=(",", ":"), sort_keys=True),
+            deleted=False,
+            created_at=now_ms,
+        )
+    )
 
     await append_server_audit_log(
         db,
@@ -1630,23 +2164,32 @@ async def decide_dashboard_proposal(
         action=f"proposal_{payload.decision}",
         entity="proposal",
         entity_id=prop.id,
-        before_data={"status": "pending"},
-        after_data={"status": payload.decision},
+        before_data={"status": previous_status},
+        after_data={"status": payload.decision, "applied_effect": applied_effect},
         device_id=user.device_id,
     )
     await db.commit()
 
     try:
-        reasons = json.loads(prop.reasons_json)
+        reasons_raw = json.loads(prop.reasons_json)
     except json.JSONDecodeError:
-        reasons = {}
+        reasons_raw = {}
+    if isinstance(reasons_raw, dict):
+        reason_ta = str(reasons_raw.get("ta") or reasons_raw.get("summary") or prop.kind)
+        reason_en = str(reasons_raw.get("en") or reasons_raw.get("summary") or prop.kind)
+    elif isinstance(reasons_raw, list) and reasons_raw:
+        reason_ta = str(reasons_raw[0])
+        reason_en = str(reasons_raw[0])
+    else:
+        reason_ta = prop.kind
+        reason_en = prop.kind
     return DashboardProposalItemOut(
         id=prop.id,
         order_id=prop.order_id,
         kind=prop.kind,
         status=prop.status,
-        reason_ta=str(reasons.get("ta") or reasons.get("summary") or prop.kind),
-        reason_en=str(reasons.get("en") or reasons.get("summary") or prop.kind),
+        reason_ta=reason_ta,
+        reason_en=reason_en,
         created_at=prop.created_at,
     )
 

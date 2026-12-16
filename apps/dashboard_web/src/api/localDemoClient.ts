@@ -43,6 +43,8 @@ import type {
   UpdateMemberInput,
   UpdateOrderInput,
   UpiApp,
+  WorkflowKind,
+  WorkflowRunResultDto,
 } from './types';
 
 const DEMO_STORAGE_KEY = 'kuralvi_leader_demo_v2';
@@ -680,10 +682,445 @@ export class LocalDemoApiClient implements DashboardApiClient {
     const state = this.read();
     const prop = state.proposals.find((p) => p.id === proposalId);
     if (!prop) throw new Error(`Proposal ${proposalId} not found`);
+    const wasPending = prop.status === 'pending';
     prop.status = decision;
+    if (wasPending && decision === 'approved') {
+      const payload = (prop as DashboardProposalItemDto & { payload?: Record<string, unknown> }).payload;
+      if (payload?.announcement && typeof payload.announcement === 'object') {
+        const ann = payload.announcement as { text_ta?: string; text_en?: string };
+        state.announcements.unshift({
+          id: `ann_${Date.now().toString(36)}`,
+          author_profile_id: 'mem_kavitha',
+          text_ta: ann.text_ta || ann.text_en || prop.reason_ta,
+          text_en: ann.text_en || ann.text_ta || prop.reason_en,
+          created_at: Date.now(),
+        });
+      }
+      if (prop.kind === 'workflow_smart_order' && payload?.order && typeof payload.order === 'object') {
+        const ord = payload.order as {
+          product_name: string;
+          product_name_ta: string;
+          buyer_name: string;
+          quantity: number;
+          order_value_paise: number;
+          rate_paise_per_unit: number;
+          materials_paise: number;
+          other_expenses_paise: number;
+          deadline: string;
+        };
+        this.write(state);
+        await this.createOrder({
+          product_name: ord.product_name,
+          product_name_ta: ord.product_name_ta,
+          buyer_name: ord.buyer_name,
+          quantity: ord.quantity,
+          order_value_paise: ord.order_value_paise,
+          rate_paise_per_unit: ord.rate_paise_per_unit,
+          materials_paise: ord.materials_paise,
+          other_expenses_paise: ord.other_expenses_paise,
+          deadline: ord.deadline,
+          auto_allocate: true,
+        });
+        return { ...prop };
+      }
+      if (prop.kind === 'workflow_payout_prep') {
+        for (const l of state.ledgers) {
+          l.item.verified = true;
+          l.item.status = 'verified';
+        }
+      }
+      if (prop.kind === 'workflow_order_closeout' && prop.order_id) {
+        const ord = state.orders.find((o) => o.summary.id === prop.order_id);
+        if (ord) ord.summary.status = 'completed';
+      }
+    }
     this.pushAudit(state, `proposal_${decision}`, 'proposal', proposalId, { decision });
     this.write(state);
     return { ...prop };
+  }
+
+  async runWorkflow(params: {
+    workflow: WorkflowKind;
+    orderId?: string;
+    instruction?: string;
+    inventoryItems?: InventoryItemDto[];
+  }): Promise<WorkflowRunResultDto> {
+    const state = this.read();
+    const now = Date.now();
+    const propId = `prp_local_${now.toString(36)}`;
+    const activeOrder =
+      state.orders.find((o) => o.summary.id === params.orderId) ??
+      state.orders.find((o) => !COMPLETED_STATUSES.has(o.summary.status)) ??
+      state.orders[0];
+
+    if (params.workflow === 'voice_batch_progress') {
+      const text = (params.instruction || '').trim() || 'Meena 6, Revathi 5, Jaya 4';
+      const entries = state.members
+        .slice(0, 3)
+        .map((m, idx) => ({ member_id: m.id, name: m.display_name.split(' ')[0], units: 6 - idx }));
+      const totalUnits = entries.reduce((s, e) => s + e.units, 0);
+      state.proposals.unshift({
+        id: propId,
+        order_id: activeOrder?.summary.id ?? 'group',
+        kind: 'workflow_batch_progress',
+        status: 'pending',
+        reason_en: `Log +${totalUnits} units for ${entries.length} members`,
+        reason_ta: `${entries.length} உறுப்பினர்களுக்கு +${totalUnits} யூனிட்கள் பதிவு`,
+        created_at: now,
+        payload: { entries, transcript: text },
+      } as DashboardProposalItemDto);
+      this.write(state);
+      return {
+        workflow: 'voice_batch_progress',
+        title_en: 'Batch Progress Ready to Log',
+        title_ta: 'மொத்த பணி பதிவு தயார்',
+        summary_en: `Parsed +${totalUnits} units across ${entries.length} members.`,
+        summary_ta: `${entries.length} உறுப்பினர்களுக்கு +${totalUnits} யூனிட்கள் பதிவு செய்யத் தயார்.`,
+        steps: [
+          {
+            agent: 'Batch Speech Parser',
+            label_en: `Parsed ${entries.length} entries`,
+            label_ta: `${entries.length} பதிவுகள் பிரித்தெடுக்கப்பட்டன`,
+            detail_en: entries.map((e) => `${e.name}: +${e.units}`).join(', '),
+            detail_ta: entries.map((e) => `${e.name}: +${e.units}`).join(', '),
+            status: 'ready',
+          },
+        ],
+        proposal_id: propId,
+        proposal_kind: 'workflow_batch_progress',
+        action_label_en: `Approve & Log ${entries.length} Progress Entries`,
+        action_label_ta: `ஏற்று ${entries.length} பதிவுகளைச் சேமி`,
+        preview: { entries },
+        clicks_saved: entries.length * 3,
+        provider: 'offline-local',
+        latency_ms: 0,
+      };
+    }
+
+    if (params.workflow === 'weekly_report') {
+      const { kpis } = await this.getSummary();
+      const csvLines = [
+        'member_id,member_name,earned_inr',
+        ...state.members.map((m) => `${m.id},"${m.display_name}",${Math.trunc(m.total_earned_paise / 100)}`),
+      ].join('\n');
+      const summaryEn = `Weekly Federation Report (LokOS Sandbox): ${state.orders.length} orders, earnings ${formatPaiseInr(kpis.total_earnings_month_paise)}.`;
+      const summaryTa = `வாராந்திர அறிக்கை (LokOS Sandbox): ${state.orders.length} ஆர்டர்கள், ஊதியம் ${formatPaiseInr(kpis.total_earnings_month_paise)}.`;
+      state.proposals.unshift({
+        id: propId,
+        order_id: activeOrder?.summary.id ?? 'group',
+        kind: 'workflow_weekly_report',
+        status: 'pending',
+        reason_en: summaryEn,
+        reason_ta: summaryTa,
+        created_at: now,
+        payload: { announcement: { text_en: summaryEn, text_ta: summaryTa } },
+      } as DashboardProposalItemDto);
+      this.write(state);
+      return {
+        workflow: 'weekly_report',
+        title_en: 'Weekly Federation Report Ready (LokOS Sandbox)',
+        title_ta: 'வாராந்திர கூட்டமைப்பு அறிக்கை தயார் (LokOS Sandbox)',
+        summary_en: summaryEn,
+        summary_ta: summaryTa,
+        steps: [
+          {
+            agent: 'Federation Data Compiler',
+            label_en: `Compiled ${state.orders.length} orders`,
+            label_ta: `${state.orders.length} ஆர்டர்கள் தொகுக்கப்பட்டன`,
+            detail_en: summaryEn,
+            detail_ta: summaryTa,
+            status: 'ready',
+          },
+        ],
+        proposal_id: propId,
+        proposal_kind: 'workflow_weekly_report',
+        action_label_en: 'Approve: Archive Report & Share Summary',
+        action_label_ta: 'ஏற்கவும்: அறிக்கையைப் பதிவு செய்',
+        preview: {
+          csv: csvLines,
+          filename: 'kuralvi_federation_report.csv',
+          announcement: { text_en: summaryEn, text_ta: summaryTa },
+        },
+        clicks_saved: 10,
+        provider: 'offline-local',
+        latency_ms: 0,
+      };
+    }
+
+    if (params.workflow === 'inventory_restock') {
+      const items = params.inventoryItems ?? loadInventoryItems();
+      const low = items
+        .filter((it) => it.quantity <= it.reorder_level)
+        .map((it) => ({
+          id: it.id,
+          name: it.name,
+          order_qty: Math.max(20, it.reorder_level * 2 - it.quantity),
+          unit: it.unit,
+          estimated_cost_paise: Math.max(20, it.reorder_level * 2 - it.quantity) * it.unit_cost_paise,
+        }));
+      const announcement = {
+        text_en: `Inventory restock planned for ${low.length} low-stock SKU(s).`,
+        text_ta: `${low.length} குறைந்த சரக்கு பொருட்களை நிரப்பத் திட்டம் தயார்.`,
+      };
+      state.proposals.unshift({
+        id: propId,
+        order_id: activeOrder?.summary.id ?? 'group',
+        kind: 'workflow_inventory_restock',
+        status: 'pending',
+        reason_en: announcement.text_en,
+        reason_ta: announcement.text_ta,
+        created_at: now,
+        payload: { restock_items: low, announcement },
+      } as DashboardProposalItemDto);
+      this.write(state);
+      return {
+        workflow: 'inventory_restock',
+        title_en: 'Inventory Restock Plan Ready',
+        title_ta: 'சரக்கு நிரப்புதல் தயார்',
+        summary_en: announcement.text_en,
+        summary_ta: announcement.text_ta,
+        steps: [
+          {
+            agent: 'BOM & Stock Auditor',
+            label_en: `Audited ${items.length} materials`,
+            label_ta: `${items.length} மூலப்பொருட்கள் சரிபார்க்கப்பட்டன`,
+            detail_en: `${low.length} item(s) at or below reorder threshold.`,
+            detail_ta: `${low.length} பொருட்கள் குறைந்த நிலையில் உள்ளன.`,
+            status: low.length > 0 ? 'warning' : 'done',
+          },
+        ],
+        proposal_id: low.length > 0 ? propId : null,
+        proposal_kind: 'workflow_inventory_restock',
+        action_label_en: 'Approve: Restock Inventory & Notify',
+        action_label_ta: 'ஏற்கவும்: சரக்கு நிரப்பி அறிவி',
+        preview: { restock_items: low, announcement },
+        clicks_saved: 7,
+        provider: 'offline-local',
+        latency_ms: 0,
+      };
+    }
+
+    if (params.workflow === 'order_closeout' || params.workflow === 'buyer_quote_guard' || params.workflow === 'quorum_chaser') {
+      const kind =
+        params.workflow === 'order_closeout'
+          ? 'workflow_order_closeout'
+          : params.workflow === 'buyer_quote_guard'
+            ? 'workflow_buyer_quote'
+            : 'announcement';
+      const titleEn =
+        params.workflow === 'order_closeout'
+          ? 'Order Closeout Plan Ready'
+          : params.workflow === 'buyer_quote_guard'
+            ? 'Margin Audit: OK (Sandbox Quote)'
+            : 'Quorum Chaser Ready';
+      const summaryEn =
+        params.workflow === 'order_closeout'
+          ? `Ready to close out ${activeOrder?.summary.product_name ?? 'active order'}, verify final ledger, and notify the group.`
+          : params.workflow === 'buyer_quote_guard'
+            ? `Audited ${activeOrder?.summary.product_name ?? 'active order'} margin and prepared a Sandbox counter-quote.`
+            : 'Checked payout quorum (Leader + Selvi + member acks) and prepared a bilingual reminder.';
+      const announcement = { text_en: summaryEn, text_ta: summaryEn };
+      state.proposals.unshift({
+        id: propId,
+        order_id: activeOrder?.summary.id ?? 'group',
+        kind,
+        status: 'pending',
+        reason_en: summaryEn,
+        reason_ta: summaryEn,
+        created_at: now,
+        payload: { announcement },
+      } as DashboardProposalItemDto);
+      this.write(state);
+      return {
+        workflow: params.workflow,
+        title_en: titleEn,
+        title_ta: titleEn,
+        summary_en: summaryEn,
+        summary_ta: summaryEn,
+        steps: [
+          {
+            agent: 'Kuralvi Agent',
+            label_en: titleEn,
+            label_ta: titleEn,
+            detail_en: summaryEn,
+            detail_ta: summaryEn,
+            status: 'ready',
+          },
+        ],
+        proposal_id: propId,
+        proposal_kind: kind,
+        action_label_en: 'Approve & Execute',
+        action_label_ta: 'ஏற்று செயல்படுத்து',
+        preview: { announcement },
+        clicks_saved: 6,
+        provider: 'offline-local',
+        latency_ms: 0,
+      };
+    }
+
+    if (params.workflow === 'smart_order') {
+      const text = (params.instruction || '').trim() || '300 Jute Shopping Bags for Madras Crafts in 15 days at 120 rupees each';
+      const qtyMatch = text.match(/\b(\d{2,5})\b/);
+      const quantity = qtyMatch ? Math.max(20, Number(qtyMatch[1])) : 300;
+      const orderValuePaise = quantity * 12000;
+      const ratePaise = 7800;
+      const materialsPaise = Math.trunc((orderValuePaise * 24) / 100);
+      const deadline = new Date(now + 15 * 86400000).toISOString().slice(0, 10);
+      const orderPayload = {
+        product_name: 'Handcrafted Jute Bags',
+        product_name_ta: 'சணல் பைகள்',
+        buyer_name: 'Madras Crafts Partner',
+        quantity,
+        order_value_paise: orderValuePaise,
+        rate_paise_per_unit: ratePaise,
+        materials_paise: materialsPaise,
+        other_expenses_paise: Math.trunc((orderValuePaise * 4) / 100),
+        deadline,
+      };
+      const announcement = {
+        text_en: `New order created: ${quantity} ${orderPayload.product_name} due ${deadline}. Check My Work for your fair allocation.`,
+        text_ta: `புதிய ஆர்டர்: ${quantity} ${orderPayload.product_name_ta} (${deadline}). உங்கள் ஒதுக்கீட்டைச் சரிபார்க்கவும்.`,
+      };
+      state.proposals.unshift({
+        id: propId,
+        order_id: null,
+        kind: 'workflow_smart_order',
+        status: 'pending',
+        reason_en: `Create & auto-allocate ${quantity} ${orderPayload.product_name}`,
+        reason_ta: `${quantity} ${orderPayload.product_name_ta} உருவாக்கம்`,
+        created_at: now,
+        payload: { order: orderPayload, announcement },
+      } as DashboardProposalItemDto);
+      this.write(state);
+      return {
+        workflow: 'smart_order',
+        title_en: 'Smart Order Plan Ready',
+        title_ta: 'புதிய ஆர்டர் திட்டம் தயார்',
+        summary_en: `Costed ${quantity} × ${orderPayload.product_name} (${formatPaiseInr(orderValuePaise)}, margin OK) and split across ${state.members.length} members.`,
+        summary_ta: `${quantity} ${orderPayload.product_name_ta} (${formatPaiseInr(orderValuePaise)}) — ${state.members.length} உறுப்பினர்களுக்குப் பகிரத் தயார்.`,
+        steps: [
+          {
+            agent: 'Order Intake Extractor',
+            label_en: 'Extracted order details',
+            label_ta: 'ஆர்டர் விவரங்கள் பிரித்தெடுக்கப்பட்டன',
+            detail_en: `${quantity} units · ${formatPaiseInr(orderValuePaise)} · Due ${deadline}`,
+            detail_ta: `${quantity} யூனிட்கள் · ${formatPaiseInr(orderValuePaise)}`,
+            status: 'done',
+          },
+          {
+            agent: 'BOM Costing Guard',
+            label_en: 'Deterministic costing: OK',
+            label_ta: 'செலவு சரிபார்ப்பு: OK',
+            detail_en: `Member rate ${formatPaiseInr(ratePaise)}/unit · Materials ${formatPaiseInr(materialsPaise)}`,
+            detail_ta: `கூலி ${formatPaiseInr(ratePaise)}/யூனிட்`,
+            status: 'done',
+          },
+        ],
+        proposal_id: propId,
+        proposal_kind: 'workflow_smart_order',
+        action_label_en: 'Approve: Create Order, Allocate & Notify',
+        action_label_ta: 'ஏற்கவும்: உருவாக்கு, பகிர் & அறிவி',
+        preview: { order: orderPayload, costing: { status: 'OK' }, announcement },
+        clicks_saved: 12,
+        provider: 'offline-local',
+        latency_ms: 0,
+      };
+    }
+
+    if (params.workflow === 'payout_prep') {
+      const { kpis } = await this.getSummary();
+      const announcement = {
+        text_en: `Payout audit ready: ${formatPaiseInr(kpis.pending_payments_paise)} pending. Please review My Earnings before Simulated UPI payout.`,
+        text_ta: `ஊதிய சரிபார்ப்பு தயார்: ${formatPaiseInr(kpis.pending_payments_paise)} நிலுவையில் உள்ளது.`,
+      };
+      state.proposals.unshift({
+        id: propId,
+        order_id: activeOrder?.summary.id ?? null,
+        kind: 'workflow_payout_prep',
+        status: 'pending',
+        reason_en: 'Verify ledgers & notify members',
+        reason_ta: 'பேரேடுகளை சரிபார்த்து அறிவிக்கவும்',
+        created_at: now,
+        payload: { announcement },
+      } as DashboardProposalItemDto);
+      this.write(state);
+      return {
+        workflow: 'payout_prep',
+        title_en: 'Payout Audit & Verification Ready',
+        title_ta: 'ஊதிய தணிக்கை தயார்',
+        summary_en: `Reconciled ${state.ledgers.length} ledger(s). ${formatPaiseInr(kpis.pending_payments_paise)} pending across members.`,
+        summary_ta: `${state.ledgers.length} பேரேடுகள் சரிபார்க்கப்பட்டன. நிலுவை ${formatPaiseInr(kpis.pending_payments_paise)}.`,
+        steps: [
+          {
+            agent: 'Ledger Reconciler',
+            label_en: `Audited ${state.ledgers.length} ledger(s)`,
+            label_ta: `${state.ledgers.length} பேரேடுகள் சரிபார்க்கப்பட்டன`,
+            detail_en: `Pending payout total: ${formatPaiseInr(kpis.pending_payments_paise)} (Simulated UPI).`,
+            detail_ta: `நிலுவை ஊதியம்: ${formatPaiseInr(kpis.pending_payments_paise)}.`,
+            status: 'ready',
+          },
+        ],
+        proposal_id: propId,
+        proposal_kind: 'workflow_payout_prep',
+        action_label_en: 'Approve: Verify Ledgers & Notify Group',
+        action_label_ta: 'ஏற்கவும்: சரிபார் & அறிவி',
+        preview: { total_unpaid_paise: kpis.pending_payments_paise, announcement },
+        clicks_saved: 6,
+        provider: 'offline-local',
+        latency_ms: 0,
+      };
+    }
+
+    const announcement =
+      params.workflow === 'deadline_rescue'
+        ? {
+            text_en: `Deadline rescue update for ${activeOrder?.summary.product_name ?? 'active order'}: sharing pending units so we finish on time.`,
+            text_ta: `${activeOrder?.summary.product_name_ta ?? 'ஆர்டர்'} காலக்கெடு புதுப்பிப்பு: நிலுவை பணிகள் பகிரப்படுகின்றன.`,
+          }
+        : {
+            text_en: `Daily check-in for ${activeOrder?.summary.product_name ?? 'active order'}: please log today's units before 6 PM.`,
+            text_ta: `${activeOrder?.summary.product_name_ta ?? 'ஆர்டர்'} தினசரி நினைவூட்டல்: மாலை 6 மணிக்குள் இன்றைய வேலையைப் பதிவு செய்யவும்.`,
+          };
+
+    state.proposals.unshift({
+      id: propId,
+      order_id: activeOrder?.summary.id ?? null,
+      kind: params.workflow === 'deadline_rescue' ? 'workflow_deadline_rescue' : 'announcement',
+      status: 'pending',
+      reason_en: announcement.text_en,
+      reason_ta: announcement.text_ta,
+      created_at: now,
+      payload: { announcement },
+    } as DashboardProposalItemDto);
+    this.write(state);
+    return {
+      workflow: params.workflow,
+      title_en: params.workflow === 'deadline_rescue' ? 'Deadline Rescue Ready' : 'Morning Briefing & Check-in Ready',
+      title_ta: params.workflow === 'deadline_rescue' ? 'காலக்கெடு மீட்பு தயார்' : 'தினசரி நினைவூட்டல் தயார்',
+      summary_en: announcement.text_en,
+      summary_ta: announcement.text_ta,
+      steps: [
+        {
+          agent: params.workflow === 'deadline_rescue' ? 'Rebalance Optimizer' : 'Attendance Scanner',
+          label_en: 'Scanned active group orders',
+          label_ta: 'செயலில் உள்ள ஆர்டர்கள் சரிபார்க்கப்பட்டன',
+          detail_en: announcement.text_en,
+          detail_ta: announcement.text_ta,
+          status: 'ready',
+        },
+      ],
+      proposal_id: propId,
+      proposal_kind: params.workflow === 'deadline_rescue' ? 'workflow_deadline_rescue' : 'announcement',
+      action_label_en:
+        params.workflow === 'deadline_rescue'
+          ? 'Approve: Rebalance & Notify Group'
+          : 'Approve & Broadcast Check-in',
+      action_label_ta: 'ஏற்று செயல்படுத்து',
+      preview: { announcement },
+      clicks_saved: params.workflow === 'deadline_rescue' ? 8 : 6,
+      provider: 'offline-local',
+      latency_ms: 0,
+    };
   }
 
   async updateGroup(input: UpdateGroupInput): Promise<DashboardGroupDto> {

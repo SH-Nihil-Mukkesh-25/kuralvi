@@ -32,6 +32,7 @@ from app.models import (
     AllocationLine,
     Announcement,
     Approval,
+    Consent,
     Group,
     Member,
     Order,
@@ -64,18 +65,62 @@ def _utc_date(at_ms: int) -> date:
     return datetime.fromtimestamp(at_ms / 1000, tz=UTC).date()
 
 
+async def _ensure_leader_cloud_ai_consent(
+    db: AsyncSession, *, group_id: str, leader_ids: list[str], at_ms: int
+) -> bool:
+    added = False
+    for mid in leader_ids:
+        existing = (
+            await db.execute(
+                select(Consent.id).where(
+                    Consent.group_id == group_id,
+                    Consent.member_id == mid,
+                    Consent.purpose == "cloud_ai",
+                    Consent.deleted_at.is_(None),
+                )
+            )
+        ).scalar_one_or_none()
+        if existing is not None:
+            continue
+        db.add(
+            Consent(
+                id=f"con_cloud_ai_{mid}",
+                group_id=group_id,
+                member_id=mid,
+                purpose="cloud_ai",
+                granted=True,
+                method="tap",
+                witness_profile_id=None,
+                transcript_hash="seed-showcase-cloud-ai",
+                granted_at=at_ms,
+                revoked_at=None,
+                **_stamp(at_ms),
+            )
+        )
+        added = True
+    return added
+
+
 async def seed_showcase(db: AsyncSession, *, now_ms: int | None = None) -> dict[str, Any]:
     """Create the group once; a second call changes nothing."""
     world = json.loads(SHOWCASE_FIXTURE.read_text(encoding="utf-8"))
     now = now_ms if now_ms is not None else int(time.time() * 1000)
     group_id = str(world["group"]["id"])
+    leader_ids = [str(m["id"]) for m in world["members"] if str(m["role"]) == "leader"]
     exists = (
         await db.execute(select(Group.id).where(Group.id == group_id))
     ).scalar_one_or_none()
     if exists is not None:
+        if await _ensure_leader_cloud_ai_consent(
+            db, group_id=group_id, leader_ids=leader_ids, at_ms=now - 60 * DAY_MS
+        ):
+            await db.commit()
         return {"status": "already_seeded", "group_id": group_id}
 
     _add_group_and_members(db, world, now=now)
+    await _ensure_leader_cloud_ai_consent(
+        db, group_id=group_id, leader_ids=leader_ids, at_ms=now - 60 * DAY_MS
+    )
     orders = _add_orders(db, world, now=now)
     _add_progress_and_announcements(db, world, now=now)
     await db.flush()

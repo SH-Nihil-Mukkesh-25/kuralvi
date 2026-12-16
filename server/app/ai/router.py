@@ -27,8 +27,11 @@ from app.ai.schemas import (
     SpeechSttOut,
     SpeechTtsIn,
     SpeechTtsOut,
+    WorkflowRunIn,
+    WorkflowRunOut,
 )
 from app.ai.speech import resolve_speaker_id, synthesize_speech, transcribe_speech
+from app.ai.workflows import run_agentic_workflow
 from app.auth.deps import CurrentUser, require_roles
 from app.db import get_db
 from app.errors import AppError, require_idempotency_key
@@ -221,6 +224,7 @@ async def ai_chat_endpoint(
         user=user,
         message=payload.message,
         session_id=payload.session_id,
+        history=[{"role": h.role, "content": h.content} for h in payload.history],
     )
     return AiChatOut(**res)
 
@@ -241,3 +245,22 @@ async def draft_announcement_endpoint(
         topic=payload.topic,
     )
     return AiAnnouncementDraftOut(**res)
+
+
+@router.post("/v1/ai/workflows/run", response_model=WorkflowRunOut)
+@limiter.limit("30/minute")
+async def ai_workflow_run_endpoint(
+    request: Request,
+    payload: WorkflowRunIn,
+    user: Annotated[CurrentUser, Depends(require_roles("leader", "approver", "operator"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> WorkflowRunOut:
+    require_idempotency_key(request)
+    return await run_agentic_workflow(
+        db,
+        user=user,
+        workflow=payload.workflow,
+        order_id=payload.order_id,
+        instruction=payload.instruction,
+        inventory_items=payload.inventory_items,
+    )

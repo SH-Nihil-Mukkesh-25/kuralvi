@@ -46,6 +46,7 @@ import {
   YAxis,
 } from 'recharts';
 import type { DashboardOrderSummaryDto, DashboardProgressRowDto } from '../api/types';
+import { AgentAutopilotPanel } from '../components/AgentAutopilotPanel';
 import type { ShellOutletContext } from '../components/DashboardShell';
 import { KpiTile } from '../components/KpiTile';
 import { MemberAvatar } from '../components/MemberAvatar';
@@ -157,7 +158,7 @@ const MAX_UNPAID_ROWS = 4;
 
 export function DashboardPage() {
   const { api, session, locale, isOnline, pollingIntervalMs } = useApp();
-  const { openAi } = useOutletContext<ShellOutletContext>();
+  const { openAi, openLiveVoice } = useOutletContext<ShellOutletContext>();
   const t = getTranslations(locale);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -513,6 +514,8 @@ export function DashboardPage() {
           onClick={() => navigate('/reports')}
         />
       </div>
+
+      <AgentAutopilotPanel onStartVoiceCall={openLiveVoice} />
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <section className="k-card pb-5" aria-label="Production and revenue trend">

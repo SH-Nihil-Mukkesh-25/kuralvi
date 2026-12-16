@@ -262,6 +262,7 @@ async def _insert_ops_applied_ignore_conflict(
         "result": "pending",
         "error_code": None,
     }
+    stmt: Any
     if dialect == "postgresql":
         stmt = pg_insert(OpsApplied).values(**values).on_conflict_do_nothing(
             index_elements=["op_id"]
@@ -271,7 +272,7 @@ async def _insert_ops_applied_ignore_conflict(
             index_elements=["op_id"]
         )
     res = await db.execute(stmt)
-    return (res.rowcount or 0) > 0
+    return int(getattr(res, "rowcount", 0) or 0) > 0
 
 
 async def _append_audit_log(

@@ -14,13 +14,74 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import async_session_factory
 from app.domain.allocation import MemberCapacity, propose_allocation
 from app.domain.money import Err
-from app.models import AllocationLine, Group, Member, Order, ProgressEntry, SyncChange
+from app.models import (
+    AllocationLine,
+    Consent,
+    Group,
+    Member,
+    Order,
+    ProgressEntry,
+    SyncChange,
+)
 from app.sync.service import serialize_row
 
 _PIN_HASHER = PasswordHasher(time_cost=2, memory_cost=1024, parallelism=1)
 _DEFAULT_DEMO_WORLD = (
     Path(__file__).resolve().parents[2] / "shared" / "fixtures" / "demo_world.json"
 )
+
+
+async def _ensure_leader_cloud_ai_consent(
+    db: AsyncSession, *, group_id: str, leader_ids: list[str], at_ms: int
+) -> bool:
+    added = False
+    for mid in leader_ids:
+        existing = (
+            await db.execute(
+                select(Consent.id).where(
+                    Consent.group_id == group_id,
+                    Consent.member_id == mid,
+                    Consent.purpose == "cloud_ai",
+                    Consent.deleted_at.is_(None),
+                )
+            )
+        ).scalar_one_or_none()
+        if existing is not None:
+            continue
+        consent = Consent(
+            id=f"con_cloud_ai_{mid}",
+            group_id=group_id,
+            member_id=mid,
+            purpose="cloud_ai",
+            granted=True,
+            method="tap",
+            witness_profile_id=None,
+            transcript_hash="seed-demo-cloud-ai",
+            granted_at=at_ms,
+            revoked_at=None,
+            version=1,
+            created_at=at_ms,
+            updated_at=at_ms,
+            deleted_at=None,
+            origin_device_id="seed-demo",
+        )
+        db.add(consent)
+        db.add(
+            SyncChange(
+                group_id=group_id,
+                entity="consent",
+                entity_id=consent.id,
+                owner_member_id=mid,
+                version=1,
+                data_json=json.dumps(
+                    serialize_row(consent), separators=(",", ":"), sort_keys=True
+                ),
+                deleted=False,
+                created_at=at_ms,
+            )
+        )
+        added = True
+    return added
 
 
 async def seed_demo_world(
@@ -36,11 +97,19 @@ async def seed_demo_world(
     members_raw = world["members"]
     order_raw = world["demo_order"]
     group_id = str(grp_raw["id"])
+    leader_ids = [str(m["id"]) for m in members_raw if str(m["role"]) == "leader"]
 
     existing_group = (
         await db.execute(select(Group).where(Group.id == group_id))
     ).scalar_one_or_none()
     if existing_group is not None:
+        if await _ensure_leader_cloud_ai_consent(
+            db,
+            group_id=group_id,
+            leader_ids=leader_ids,
+            at_ms=existing_group.created_at,
+        ):
+            await db.commit()
         return {
             "status": "already_seeded",
             "group_id": group_id,
@@ -292,6 +361,12 @@ async def seed_demo_world(
             total_completed += today_units
             entries_created += 1
 
+    await _ensure_leader_cloud_ai_consent(
+        db,
+        group_id=group_id,
+        leader_ids=leader_ids,
+        at_ms=created_ms,
+    )
     await db.commit()
     return {
         "status": "seeded",

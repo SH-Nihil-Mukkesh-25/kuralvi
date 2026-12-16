@@ -13,6 +13,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langchain_core.tools import tool
 from langchain_groq import ChatGroq
 from langgraph.graph import END, START, StateGraph
+from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +25,7 @@ from app.ai.guards import (
     validate_and_sanitize_coordinator_payload,
 )
 from app.ai.lyzr_client import LyzrClient
+from app.ai.workflows import run_agentic_workflow
 from app.auth.deps import CurrentUser
 from app.config import Settings, get_settings
 from app.domain.forecast import MemberProgress, forecast_order
@@ -65,10 +67,29 @@ STATIC_COORDINATOR_MESSAGE_TA = (
 )
 
 
+VALID_WORKFLOW_NAMES = frozenset(
+    {
+        "deadline_rescue",
+        "daily_checkin",
+        "smart_order",
+        "payout_prep",
+        "voice_batch_progress",
+        "order_closeout",
+        "inventory_restock",
+        "buyer_quote_guard",
+        "quorum_chaser",
+        "weekly_report",
+    }
+)
+
+
 class _GraphState(TypedDict):
     messages: Annotated[list[BaseMessage], operator.add]
     hops: int
     suggested_plan_order_id: str | None
+    announcement_topic: str | None
+    workflow_request: dict[str, Any] | None
+    tools_used: list[str]
 
 
 class CoordinatorService:
@@ -210,6 +231,8 @@ class CoordinatorService:
                 )
 
             total_completed = sum(completed_by_member.values())
+            remaining_units = max(0, order.quantity - total_completed)
+            progress_pct = (total_completed * 100) // max(1, order.quantity)
             order_summaries.append(
                 {
                     "order_id": order.id,
@@ -217,6 +240,8 @@ class CoordinatorService:
                     "status": order.status,
                     "quantity": order.quantity,
                     "completed_units": total_completed,
+                    "remaining_units": remaining_units,
+                    "progress_pct": progress_pct,
                     "deadline": order.deadline,
                     "days_elapsed": days_elapsed,
                     "days_remaining": days_remaining,
@@ -274,6 +299,7 @@ class CoordinatorService:
             "orders": order_summaries,
             "month_earnings": {
                 "total_net_paise": total_month_net_paise,
+                "total_net_rupees": total_month_net_paise // 100,
                 "lines": earnings_lines,
             },
         }
@@ -328,6 +354,10 @@ class CoordinatorService:
             )
         ).scalars().all()
         member_rates = {m.id: m.daily_rate_units for m in members}
+        member_names = {
+            m.id: m.display_name.split()[0] if m.display_name.strip() else m.id
+            for m in members
+        }
 
         allocs = (
             await db.execute(
@@ -403,8 +433,11 @@ class CoordinatorService:
 
         plan = res.value
         payload = {
+            "kind": "reassignment",
             "order_id": target_order.id,
+            "product_name": target_order.product_name,
             "from_member_id": behind_in.member_id,
+            "from_member_name": member_names.get(behind_in.member_id, behind_in.member_id),
             "deficit": plan.deficit,
             "moved_total": plan.moved_total,
             "unassigned_deficit": plan.unassigned_deficit,
@@ -413,7 +446,9 @@ class CoordinatorService:
             "moves": [
                 {
                     "from_member_id": m.from_member_id,
+                    "from_name": member_names.get(m.from_member_id, m.from_member_id),
                     "to_member_id": m.to_member_id,
+                    "to_name": member_names.get(m.to_member_id, m.to_member_id),
                     "units": m.units,
                 }
                 for m in plan.moves
@@ -423,13 +458,18 @@ class CoordinatorService:
         }
         prop_id = f"prp_{uuid.uuid4().hex[:20]}"
         expires_at = now_ms + (12 * 3600 * 1000)
+        reasons_obj = {
+            "en": reason,
+            "ta": f"{target_order.product_name_ta} காலக்கெடு திட்டம்",
+            "summary": reason,
+        }
         proposal = Proposal(
             id=prop_id,
             group_id=user.group_id,
             order_id=target_order.id,
             kind="reassignment",
             payload_json=json.dumps(payload, separators=(",", ":"), sort_keys=True),
-            reasons_json=json.dumps([reason]),
+            reasons_json=json.dumps(reasons_obj, separators=(",", ":"), ensure_ascii=False),
             status="pending",
             created_by="agent",
             decided_by_profile_id=None,
@@ -473,6 +513,79 @@ class CoordinatorService:
         await db.flush()
         return {"proposal_id": prop_id, **payload}
 
+    async def _create_announcement_proposal(
+        self,
+        db: AsyncSession,
+        *,
+        user: CurrentUser,
+        topic: str,
+    ) -> dict[str, Any]:
+        """Draft a bilingual announcement and queue a pending Proposal for leader approval."""
+        now_ms = int(time.time() * 1000)
+        draft = await self.draft_announcement(db, user=user, topic=topic)
+        payload = {
+            "kind": "announcement",
+            "topic": topic,
+            "text_ta": str(draft.get("text_ta") or topic),
+            "text_en": str(draft.get("text_en") or topic),
+        }
+        prop_id = f"prp_{uuid.uuid4().hex[:20]}"
+        expires_at = now_ms + (12 * 3600 * 1000)
+        reasons_obj = {
+            "en": f"Group announcement: {topic}",
+            "ta": f"குழு அறிவிப்பு: {topic}",
+            "summary": topic,
+        }
+        proposal = Proposal(
+            id=prop_id,
+            group_id=user.group_id,
+            order_id="group",
+            kind="announcement",
+            payload_json=json.dumps(payload, separators=(",", ":"), ensure_ascii=False),
+            reasons_json=json.dumps(reasons_obj, separators=(",", ":"), ensure_ascii=False),
+            status="pending",
+            created_by="agent",
+            decided_by_profile_id=None,
+            decided_at=None,
+            expires_at=expires_at,
+            version=1,
+            created_at=now_ms,
+            updated_at=now_ms,
+            deleted_at=None,
+            origin_device_id="server-coordinator",
+        )
+        db.add(proposal)
+        await db.flush()
+        db.add(
+            SyncChange(
+                group_id=user.group_id,
+                entity="proposal",
+                entity_id=proposal.id,
+                owner_member_id=GROUP_LEADER_ONLY_OWNER,
+                version=proposal.version,
+                data_json=json.dumps(
+                    serialize_row(proposal), separators=(",", ":"), sort_keys=True
+                ),
+                deleted=False,
+                created_at=now_ms,
+            )
+        )
+        await append_server_audit_log(
+            db,
+            group_id=user.group_id,
+            now_ms=now_ms,
+            actor_profile_id=user.profile_id,
+            actor_kind="agent",
+            action="propose_announcement",
+            entity="proposal",
+            entity_id=proposal.id,
+            before_data=None,
+            after_data=payload,
+            device_id="server-coordinator",
+        )
+        await db.flush()
+        return {"proposal_id": prop_id, **payload}
+
     async def _run_groq_langgraph(
         self,
         db: AsyncSession | None,
@@ -480,7 +593,8 @@ class CoordinatorService:
         user: CurrentUser,
         message: str,
         snapshot: dict[str, Any],
-    ) -> tuple[dict[str, Any], int]:
+        history: list[dict[str, str]] | None = None,
+    ) -> tuple[dict[str, Any], int, list[str], str | None, dict[str, Any] | None]:
         """Execute bounded LangGraph (route -> call_tools -> answer, max 3 hops, 12s timeout)."""
         if not self.settings.groq_api_key:
             raise CloudUnavailable("GROQ_API_KEY not configured.")
@@ -521,12 +635,27 @@ class CoordinatorService:
             target = order_id or (next(iter(orders_by_id), None))
             return json.dumps({"suggest_plan": {"order_id": target, "reason": "deadline risk"}})
 
+        @tool
+        def trigger_leader_workflow(workflow: str, instruction: str = "") -> str:
+            """Queue one of the 10 SHG agentic workflows for 1-tap human approval."""
+            wf = workflow.strip()
+            if wf not in VALID_WORKFLOW_NAMES:
+                return json.dumps({"error": f"Unknown workflow {wf}"})
+            return json.dumps(
+                {
+                    "queued_workflow": wf,
+                    "instruction": instruction.strip(),
+                    "requires_human_tap": True,
+                }
+            )
+
         tools = [
             get_order_status,
             get_member_progress,
             get_month_earnings,
             draft_announcement,
             suggest_plan_to_meet_deadline,
+            trigger_leader_workflow,
         ]
         tool_map = {t.name: t for t in tools}
 
@@ -537,13 +666,13 @@ class CoordinatorService:
             if self.groq.breaker.is_open(model):
                 continue
             fallback_used = idx > 0
-            http_async = httpx.AsyncClient(timeout=8.0)
+            http_async = httpx.AsyncClient(timeout=12.0)
             try:
                 llm = ChatGroq(
                     model=model,
-                    api_key=self.settings.groq_api_key,
+                    api_key=SecretStr(self.settings.groq_api_key),
                     temperature=0,
-                    max_tokens=400,
+                    max_tokens=900,
                     max_retries=0,
                     http_async_client=http_async,
                 ).bind_tools(tools)
@@ -557,13 +686,29 @@ class CoordinatorService:
                     calls = getattr(last_msg, "tool_calls", []) or []
                     out_msgs: list[BaseMessage] = []
                     plan_order_id = state.get("suggested_plan_order_id")
+                    ann_topic = state.get("announcement_topic")
+                    wf_req = state.get("workflow_request")
+                    used = list(state.get("tools_used", []))
                     for tc in calls:
                         name = str(tc.get("name", ""))
                         args = tc.get("args", {}) or {}
                         fn = tool_map.get(name)
                         result_str = fn.invoke(args) if fn is not None else "{}"
+                        if name and name not in used:
+                            used.append(name)
                         if name == "suggest_plan_to_meet_deadline":
                             plan_order_id = args.get("order_id") or next(iter(orders_by_id), None)
+                        if name == "draft_announcement":
+                            raw_topic = str(args.get("topic") or "").strip()
+                            if raw_topic:
+                                ann_topic = raw_topic
+                        if name == "trigger_leader_workflow":
+                            wf_name = str(args.get("workflow") or "").strip()
+                            if wf_name in VALID_WORKFLOW_NAMES:
+                                wf_req = {
+                                    "workflow": wf_name,
+                                    "instruction": str(args.get("instruction") or "").strip(),
+                                }
                         out_msgs.append(
                             ToolMessage(
                                 content=str(result_str),
@@ -574,6 +719,9 @@ class CoordinatorService:
                         "messages": out_msgs,
                         "hops": state.get("hops", 0) + 1,
                         "suggested_plan_order_id": plan_order_id,
+                        "announcement_topic": ann_topic,
+                        "workflow_request": wf_req,
+                        "tools_used": used,
                     }
 
                 def _should_continue(state: _GraphState) -> str:
@@ -595,20 +743,32 @@ class CoordinatorService:
                 graph.add_edge("call_tools", "route")
                 compiled = graph.compile()
 
+                convo_messages: list[BaseMessage] = [SystemMessage(content=coord_prompt)]
+                for turn in (history or [])[-8:]:
+                    content = str(turn.get("content") or "").strip()
+                    if not content:
+                        continue
+                    if turn.get("role") == "assistant":
+                        convo_messages.append(AIMessage(content=content))
+                    else:
+                        convo_messages.append(HumanMessage(content=content))
+                convo_messages.append(
+                    HumanMessage(
+                        content=json.dumps(
+                            {"question": message, "snapshot": snapshot},
+                            ensure_ascii=False,
+                        )
+                    )
+                )
                 init_state: _GraphState = {
-                    "messages": [
-                        SystemMessage(content=coord_prompt),
-                        HumanMessage(
-                            content=json.dumps(
-                                {"question": message, "snapshot": snapshot},
-                                ensure_ascii=False,
-                            )
-                        ),
-                    ],
+                    "messages": convo_messages,
                     "hops": 0,
                     "suggested_plan_order_id": None,
+                    "announcement_topic": None,
+                    "workflow_request": None,
+                    "tools_used": [],
                 }
-                final_state = await asyncio.wait_for(compiled.ainvoke(init_state), timeout=12.0)
+                final_state = await asyncio.wait_for(compiled.ainvoke(init_state), timeout=18.0)
                 last = final_state["messages"][-1]
                 raw_content = (
                     last.content
@@ -660,7 +820,13 @@ class CoordinatorService:
                         "order_id": final_state["suggested_plan_order_id"],
                         "reason": "deadline risk",
                     }
-                return validated, latency_ms
+                return (
+                    validated,
+                    latency_ms,
+                    list(final_state.get("tools_used", [])),
+                    final_state.get("announcement_topic"),
+                    final_state.get("workflow_request"),
+                )
             except (
                 TimeoutError,
                 httpx.HTTPError,
@@ -687,6 +853,7 @@ class CoordinatorService:
         user: CurrentUser,
         message: str,
         session_id: str | None = None,
+        history: list[dict[str, str]] | None = None,
     ) -> dict[str, Any]:
         """Run Coordinator chain: Lyzr -> Groq LangGraph -> Static fallback."""
         snapshot = await self.build_snapshot(db, user=user)
@@ -697,6 +864,9 @@ class CoordinatorService:
         validated: dict[str, Any] | None = None
         provider_used = "static"
         latency_ms = 0
+        tools_used: list[str] = []
+        announcement_topic: str | None = None
+        workflow_request: dict[str, Any] | None = None
 
         if self.settings.lyzr_enabled and self.settings.lyzr_api_key:
             try:
@@ -723,13 +893,20 @@ class CoordinatorService:
                     known_order_ids=known_orders,
                 )
                 provider_used = "lyzr"
+                tools_used = ["lyzr_coordinator"]
             except (CloudUnavailable, AppError, ValueError, json.JSONDecodeError):
                 validated = None
 
         if validated is None:
             try:
-                validated, latency_ms = await self._run_groq_langgraph(
-                    db, user=user, message=message, snapshot=snapshot
+                validated, latency_ms, tools_used, announcement_topic, workflow_request = (
+                    await self._run_groq_langgraph(
+                        db,
+                        user=user,
+                        message=message,
+                        snapshot=snapshot,
+                        history=history,
+                    )
                 )
                 provider_used = "groq"
             except (CloudUnavailable, AppError, ValueError, json.JSONDecodeError):
@@ -743,7 +920,25 @@ class CoordinatorService:
 
         proposal_id: str | None = None
         deterministic_plan: dict[str, Any] | None = None
-        if validated.get("suggest_plan") is not None:
+        workflow_result: dict[str, Any] | None = None
+
+        if workflow_request is not None:
+            wf_kind = workflow_request["workflow"]
+            wf_out = await run_agentic_workflow(
+                db,
+                user=user,
+                workflow=wf_kind,
+                instruction=workflow_request.get("instruction") or message,
+            )
+            workflow_result = wf_out.model_dump()
+            proposal_id = wf_out.proposal_id
+            if wf_out.proposal_id is not None:
+                deterministic_plan = {
+                    "proposal_id": wf_out.proposal_id,
+                    "kind": wf_out.proposal_kind or wf_kind,
+                    **wf_out.preview,
+                }
+        elif validated.get("suggest_plan") is not None:
             sp = validated["suggest_plan"]
             target_order_id = sp.get("order_id") if isinstance(sp, dict) else None
             reason = (
@@ -759,6 +954,13 @@ class CoordinatorService:
             )
             if deterministic_plan is not None:
                 proposal_id = deterministic_plan["proposal_id"]
+        elif announcement_topic:
+            deterministic_plan = await self._create_announcement_proposal(
+                db,
+                user=user,
+                topic=announcement_topic,
+            )
+            proposal_id = deterministic_plan["proposal_id"]
 
         await db.commit()
         return {
@@ -767,6 +969,8 @@ class CoordinatorService:
             "citations": validated["citations"],
             "suggest_plan": deterministic_plan,
             "proposal_id": proposal_id,
+            "tools_used": tools_used,
+            "workflow_result": workflow_result,
             "provider": provider_used,
             "latency_ms": latency_ms,
         }

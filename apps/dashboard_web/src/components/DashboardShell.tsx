@@ -34,6 +34,7 @@ import { SearchModal } from './SearchModal';
 
 export interface ShellOutletContext {
   openAi: () => void;
+  openLiveVoice: () => void;
   summary: DashboardSummaryDto | undefined;
 }
 
@@ -108,6 +109,7 @@ export function DashboardShell() {
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  const [startLiveVoice, setStartLiveVoice] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
 
@@ -480,7 +482,21 @@ export function DashboardShell() {
 
         <main className="flex-1 overflow-y-auto px-5 pt-7 pb-28 lg:px-10 lg:pt-9">
           <div className="mx-auto w-full max-w-[1480px]">
-            <Outlet context={{ openAi: () => setAiOpen(true), summary } satisfies ShellOutletContext} />
+            <Outlet
+              context={
+                {
+                  openAi: () => {
+                    setStartLiveVoice(false);
+                    setAiOpen(true);
+                  },
+                  openLiveVoice: () => {
+                    setStartLiveVoice(true);
+                    setAiOpen(true);
+                  },
+                  summary,
+                } satisfies ShellOutletContext
+              }
+            />
           </div>
         </main>
       </div>
@@ -488,7 +504,10 @@ export function DashboardShell() {
       <button
         type="button"
         data-testid="w09-fab-toggle"
-        onClick={() => setAiOpen(true)}
+        onClick={() => {
+          setStartLiveVoice(false);
+          setAiOpen(true);
+        }}
         className="k-btn k-btn-primary k-fab fixed right-6 bottom-6 z-30 h-12 px-5"
       >
         <Sparkles className="h-4 w-4" aria-hidden="true" />
@@ -496,14 +515,27 @@ export function DashboardShell() {
       </button>
 
       {aiOpen && (
-        <div className="fixed inset-0 z-40 flex justify-end bg-black/40" onClick={() => setAiOpen(false)}>
+        <div
+          className="fixed inset-0 z-40 flex justify-end bg-black/40"
+          onClick={() => {
+            setAiOpen(false);
+            setStartLiveVoice(false);
+          }}
+        >
           <div
-            className="h-full w-full max-w-[400px] bg-white shadow-2xl"
+            className="h-full w-full max-w-[440px] bg-white shadow-2xl"
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-label="AI Coordinator"
           >
-            <AiCoordinatorRail summary={summary} onClose={() => setAiOpen(false)} />
+            <AiCoordinatorRail
+              summary={summary}
+              autoStartVoice={startLiveVoice}
+              onClose={() => {
+                setAiOpen(false);
+                setStartLiveVoice(false);
+              }}
+            />
           </div>
         </div>
       )}

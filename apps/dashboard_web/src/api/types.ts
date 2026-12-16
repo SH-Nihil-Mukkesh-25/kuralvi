@@ -276,12 +276,75 @@ export interface DashboardLedgersDto {
   disclaimer: string;
 }
 
+export interface ChatHistoryTurnDto {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 export interface AiChatResultDto {
   answer_ta: string;
   answer_en: string;
   citations: string[];
   suggest_plan: Record<string, unknown> | null;
   proposal_id: string | null;
+  tools_used?: string[];
+  workflow_result?: WorkflowRunResultDto | null;
+  provider: string;
+  latency_ms: number;
+}
+
+export interface SpeechSttResultDto {
+  transcript: string;
+  confidence: number;
+  provider: string;
+  latency_ms: number;
+  language: string;
+  command_text: string | null;
+}
+
+export interface SpeechTtsResultDto {
+  audio_base64: string;
+  mime_type: string;
+  language: string;
+  spoken_text: string;
+  provider: string;
+  latency_ms: number;
+}
+
+export type WorkflowKind =
+  | 'deadline_rescue'
+  | 'daily_checkin'
+  | 'smart_order'
+  | 'payout_prep'
+  | 'voice_batch_progress'
+  | 'order_closeout'
+  | 'inventory_restock'
+  | 'buyer_quote_guard'
+  | 'quorum_chaser'
+  | 'weekly_report';
+
+export interface WorkflowStepDto {
+  agent: string;
+  label_en: string;
+  label_ta: string;
+  detail_en: string;
+  detail_ta: string;
+  status: 'done' | 'warning' | 'ready';
+}
+
+export interface WorkflowRunResultDto {
+  workflow: WorkflowKind;
+  title_en: string;
+  title_ta: string;
+  summary_en: string;
+  summary_ta: string;
+  steps: WorkflowStepDto[];
+  proposal_id: string | null;
+  proposal_kind: string | null;
+  action_label_en: string;
+  action_label_ta: string;
+  preview: Record<string, unknown>;
+  clicks_saved: number;
   provider: string;
   latency_ms: number;
 }
