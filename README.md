@@ -24,7 +24,7 @@
 ## Demo video
 
 <p align="center">
-  <a href="https://youtu.be/eeqr-YKdCvI">
+  <a href="https://youtu.be/L95YuEIkQec">
     <img src="docs/images/demo-video.png" alt="Watch the Kuralvi demo video on YouTube: She can hear why" width="88%">
   </a>
 </p>
